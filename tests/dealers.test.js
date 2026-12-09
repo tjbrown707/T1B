@@ -1,8 +1,9 @@
-import test from 'node:test';
+import test, { beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRODUCTS } from '../src/data/catalog.js';
 import { dealerQuote, dealerSummary, readDealerPending } from '../src/data/dealers.js';
 import { lineUnitPrice } from '../src/data/order-totals.js';
+import { SITEWIDE_SALE } from '../src/data/pricing.js';
 import { priceDealerOrder } from '../netlify/functions/_shared/dealer-order.js';
 import { createDealersHandler } from '../netlify/functions/dealers.js';
 import { createOrderHandler, ordersMatch, validateOrderRequest } from '../netlify/functions/create-order.js';
@@ -11,6 +12,15 @@ const userId = '11111111-1111-4111-8111-111111111111';
 const user = { id: userId, email: 'dealer@example.com', email_confirmed_at: '2026-01-01', app_metadata: {} };
 const items = [{ id: PRODUCTS[0].id, qty: 1, price: 0.01 }];
 const input = { items, orderNumber: 'T1B-261001-123456', discountCodes: [], dealerDelivery: 'LOCAL_HANDOFF', customerReference: 'Customer A', quotedDealerTotal: dealerQuote(items, 60).dealerTotal, quotedCustomerTotal: dealerQuote(items, 60).customerTotal };
+
+const configuredSale = { ...SITEWIDE_SALE };
+beforeEach(() => {
+  SITEWIDE_SALE.active = false;
+  const quote = dealerQuote(items, 60);
+  input.quotedDealerTotal = quote.dealerTotal;
+  input.quotedCustomerTotal = quote.customerTotal;
+});
+afterEach(() => { Object.assign(SITEWIDE_SALE, configuredSale); });
 
 test('60% dealer pricing resolves catalog prices, rounds vials, and reconciles totals for every product and tier', () => {
   for (const product of PRODUCTS) for (const qty of [1, 4, 5, 9, 10, 24, 25, 99]) {

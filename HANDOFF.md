@@ -5,6 +5,30 @@ records state that is not obvious from the code or the git log.
 
 ---
 
+## Holiday sale — December 2026
+
+The owner requested 30% off the entire site through December 31, 2026.
+`src/data/pricing.js` enables the holiday banner and sale prices, including
+existing quantity tiers. The sale ends after 11:59:59.999 p.m. Arizona time
+on December 31; browser and server use the same explicit UTC−07:00 boundary.
+Sale prices now round to cents ($55 becomes $38.50), rather than whole dollars.
+
+Existing reusable, personal/welcome and shipping codes stay unavailable during
+the sale. Both validation and order creation enforce this; no code is deleted
+or redeemed by a rejected attempt. Normal code use resumes after the sale,
+subject to each code's existing expiration and redemption rules. The ordinary
+cart explains automatic pricing, and Dealer Desk also blocks code application.
+Dealer account percentages continue to apply after current sale/quantity prices.
+Existing saved orders retain their original amounts.
+
+No database, DNS, environment variable, or dashboard change is required.
+Regression checks cover every product and quantity tier, cent rounding,
+Arizona expiration, retail/dealer server code rejection and sale totals,
+and the rendered sale cart and Dealer Desk. Baseline discount-code tests run
+explicitly with the sale off so they continue checking post-sale behavior.
+
+---
+
 ## Calculator deleted — 2026-10-08
 
 The owner requested complete removal. The calculator component and calculation

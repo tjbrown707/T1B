@@ -23,7 +23,8 @@ test("an active sale applies the advertised percentage", () => {
   withSale({ active: true, percentOff: 30, endDate: null }, () => {
     assert.equal(isSaleActive(), true);
     assert.equal(applySale(100), 70);
-    assert.equal(applySale(55), 39); // 38.5 rounds to 39
+    assert.equal(applySale(55), 38.50);
+    assert.equal(applySale(47.50), 33.25);
   });
 });
 
@@ -31,8 +32,8 @@ test("an active sale applies the advertised percentage", () => {
 // sale left switched on kept discounting long after its banner said it ended.
 test("a sale stops on its own once the end date passes", () => {
   withSale({ active: true, percentOff: 30, endDate: "2026-07-05" }, () => {
-    assert.equal(isSaleActive(new Date("2026-07-05T23:59:58")), true, "still live on the final day");
-    assert.equal(isSaleActive(new Date("2026-07-06T00:00:01")), false, "over the next day");
+    assert.equal(isSaleActive(new Date("2026-07-06T06:59:59.999Z")), true, "still live on the final day in Arizona");
+    assert.equal(isSaleActive(new Date("2026-07-06T07:00:00.000Z")), false, "over at Arizona midnight");
   });
 });
 

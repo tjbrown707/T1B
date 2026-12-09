@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -11,6 +11,11 @@ import createOrder, {
 } from "../netlify/functions/create-order.js";
 import validateDiscount from "../netlify/functions/validate-discount.js";
 import { PRODUCTS } from "../src/data/catalog.js";
+import { SITEWIDE_SALE } from "../src/data/pricing.js";
+
+const configuredSale = { ...SITEWIDE_SALE };
+beforeEach(() => { SITEWIDE_SALE.active = false; });
+afterEach(() => { Object.assign(SITEWIDE_SALE, configuredSale); });
 
 function validRequest(overrides = {}) {
   return {
@@ -32,6 +37,67 @@ function validRequest(overrides = {}) {
     ...overrides,
   };
 }
+
+test("sitewide sale blocks every code server-side and prices code-free retail and dealer orders at 30% off", async () => {
+  Object.assign(SITEWIDE_SALE, { active: true, percentOff: 30, endDate: null });
+  const previousNetlify = globalThis.Netlify;
+  const savedOrders = [];
+  globalThis.Netlify = { env: { get: name => ({
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "test-only",
+    TURNSTILE_SECRET_KEY: "test-only",
+    DISCOUNT_CODES: JSON.stringify({ SAVE25: { type: "percent", value: 25 }, FIX5: { type: "fixed", value: 5 }, SHIP4FREE: { type: "percent", value: 100 } }),
+  })[name] } };
+  const db = {
+    auth: { getUser: async () => ({ data: { user: { id: "customer-1", email: "researcher@example.com" } } }) },
+    from(table) {
+      assert.notEqual(table, "discount_codes", "personal codes must not be looked up or redeemed during the sale");
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: table === "orders" ? null : { active: true, percent_off: 60, display_name: "Dealer" } }; },
+      };
+    },
+    async rpc(name, args) {
+      if (name === "enqueue_order_receipt") return { data: { status: "SENT" } };
+      assert.equal(name, "create_order_transaction");
+      assert.equal(args.personal_discount_code, null);
+      const saved = { id: "test-order", ...args.order_payload };
+      savedOrders.push(saved);
+      return { data: saved };
+    },
+  };
+  const handler = createOrderHandler({ createClient: () => db, fetchImpl: async () => new Response(JSON.stringify({ success: true })) });
+  const submit = (code, dealerOrder) => handler(new Request("https://www.tierone.bio/.netlify/functions/create-order", {
+    method: "POST", headers: { Authorization: "Bearer test" },
+    body: JSON.stringify(validRequest({
+      discountCodes: code ? [code] : [],
+      ...(dealerOrder ? { dealerOrder: true, dealerDelivery: "LOCAL_HANDOFF", customerReference: "Customer", quotedCustomerTotal: 77, quotedDealerTotal: 30.80 } : {}),
+    })),
+  }));
+  try {
+    for (const code of ["SAVE25", "FIX5", "SHIP4FREE", "PERSONAL-WELCOME"]) {
+      const validated = await validateDiscount(new Request("https://www.tierone.bio/.netlify/functions/validate-discount", {
+        method: "POST", body: JSON.stringify({ code }),
+      }));
+      const result = await validated.json();
+      assert.equal(result.valid, false);
+      assert.match(result.error, /unavailable during the current sitewide sale/);
+      for (const dealer of [false, true]) assert.equal((await submit(code, dealer)).status, 400);
+    }
+    assert.equal(savedOrders.length, 0, "rejected codes cannot create an order");
+    assert.equal((await submit(null, false)).status, 200);
+    assert.equal(savedOrders[0].items[0].unitPrice, 38.50);
+    assert.equal(savedOrders[0].total, 87);
+    assert.equal(savedOrders[0].discount_amount, 0);
+    assert.equal(savedOrders[0].discount_code, null);
+    assert.equal((await submit(null, true)).status, 200);
+    assert.equal(savedOrders[1].dealer_sale.customerTotal, 77);
+    assert.equal(savedOrders[1].total, 30.80);
+  } finally {
+    if (previousNetlify === undefined) delete globalThis.Netlify;
+    else globalThis.Netlify = previousNetlify;
+  }
+});
 
 test("order requests are trimmed and reduced to catalog ids and quantities", () => {
   const result = validateOrderRequest(validRequest());
