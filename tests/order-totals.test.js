@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
 import { PRODUCTS } from "../src/data/catalog.js";
@@ -14,6 +14,10 @@ import {
 
 const product = PRODUCTS[0];
 const at = (qty) => lineUnitPrice({ id: product.id, qty });
+
+const configuredSale = { ...SITEWIDE_SALE };
+beforeEach(() => { SITEWIDE_SALE.active = false; });
+afterEach(() => { Object.assign(SITEWIDE_SALE, configuredSale); });
 
 function withSale(overrides, fn) {
   const original = { ...SITEWIDE_SALE };
@@ -56,8 +60,15 @@ test("unit price never rises as quantity rises", () => {
 
 test("a sale applies on top of whichever bulk tier was reached", () => {
   withSale({ active: true, percentOff: 30, endDate: null }, () => {
-    assert.equal(at(1), Math.round(product.price * 0.7));
-    assert.equal(at(5), Math.round(product.bulk * 0.7));
+    for (const item of PRODUCTS) for (const qty of [1, 5, 10, 25]) {
+      SITEWIDE_SALE.active = false;
+      const regular = lineUnitPrice({ id: item.id, qty });
+      SITEWIDE_SALE.active = true;
+      const expected = Math.round(regular * 70) / 100;
+      assert.equal(lineUnitPrice({ id: item.id, qty }), expected);
+      assert.equal(orderLineItems([{ id: item.id, qty }])[0].unitPrice, expected);
+      assert.equal(orderTotals([{ id: item.id, qty }]).subtotal, Math.round(expected * qty * 100) / 100);
+    }
   });
 });
 

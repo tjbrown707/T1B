@@ -9,6 +9,7 @@ import { SITE_NAME } from "../src/data/site.js";
 import { PRODUCTS } from "../src/data/catalog.js";
 import { requiresLogin } from "../src/data/access.js";
 import { dealerQuote } from "../src/data/dealers.js";
+import { isSaleActive, SITEWIDE_SALE } from "../src/data/pricing.js";
 
 // Inside node_modules so the throwaway bundle is never committed and never
 // collides with the real dist/.
@@ -78,6 +79,7 @@ const ROUTES = [
   })),
   { path: "/lab-results", expect: "CERTIFICATES OF ANALYSIS", signedIn: true },
   { path: "/cart", expect: "Your cart is empty", signedIn: true },
+  { path: "/cart", expect: "GLP-3RT", signedIn: true, exerciseSaleCart: true },
   { path: "/signup?redirect=%2Fproducts", expect: "CREATE ACCOUNT" },
   { path: "/reset-password", expect: "SET NEW PASSWORD" },
   { path: "/contact", expect: "Contact Us" },
@@ -131,6 +133,7 @@ for (const {
   requireBody = [],
   signedIn = false,
   exerciseLogin = false,
+  exerciseSaleCart = false,
   exerciseFulfillment = false,
   exerciseLotAssignment = false,
   exercisePaymentEmail = false,
@@ -161,6 +164,7 @@ for (const {
     window.localStorage.setItem("sb-nmafhetkofrekabqawgb-auth-token", JSON.stringify(fixtureSession));
   }
   if (exerciseLogin) window.localStorage.setItem("t1b-cart", JSON.stringify([{ id: "bpc157-10", qty: 2 }]));
+  if (exerciseSaleCart) window.localStorage.setItem("t1b-cart", JSON.stringify([{ id: "glp3rt-5", qty: 2 }]));
   window.fetch = async url => new Response(JSON.stringify(
     String(url).includes("/product-availability") ? { products: PRODUCTS.map(product => ({ id: product.id, available: product.id === "bpc157-5" ? 0 : 50, estimatedShipDate: product.id === "bpc157-5" ? "2026-10-02" : null })) } : String(url).includes('/dealers') ? { dealer: null, orders: [], summary: {} } : String(url).includes("/token") ? fixtureSession : String(url).includes("/orders") ? [] : {}
   ), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -376,6 +380,11 @@ for (const {
   const privateRobotsClean = !expectHeadRobots
     || [...adminRobotsHistory].every(value => value === expectHeadRobots);
   const publicBodyClean = forbiddenBodyHits.length === 0 && missingBodyTerms.length === 0;
+  if (exerciseSaleCart && isSaleActive()) {
+    if (!root.textContent.includes('discount is applied automatically. Discount codes are unavailable during the sale.')) errors.push('Sale cart explanation is missing');
+    if (window.document.querySelector('input[placeholder="Enter code"]')) errors.push('Sale cart allows code entry');
+    if (!root.textContent.includes('$77.00') || !root.textContent.includes('$87.00')) errors.push('Sale cart totals do not match server pricing');
+  }
   if (exerciseDealer) {
     try {
       const add = [...window.document.querySelectorAll('button')].find(button => button.textContent === 'Add product');
@@ -399,22 +408,27 @@ for (const {
         input.dispatchEvent(new window.Event('input', { bubbles: true }));
         await tick(); button('Apply code').click(); await tick();
       };
-      await applyCode('INVALID');
-      if (!root.textContent.includes('Invalid discount code.')) throw new Error('Invalid dealer code has no error');
-      await applyCode('SAVE10');
-      const discounted = dealerQuote([{ id: PRODUCTS[0].id, qty: 1 }], 60, 'SHIP_TO_CUSTOMER', { discount: { type: 'percent', value: 10 } });
-      for (const amount of [discounted.customerTotal, discounted.dealerTotal, discounted.retained]) {
-        if (!root.textContent.includes(`$${amount.toFixed(2)}`)) throw new Error('Discounted dealer quote is incorrect');
+      if (isSaleActive()) {
+        if (!button('Apply code')?.disabled || !root.textContent.includes('Discount codes are unavailable during the current sitewide sale.')) throw new Error('Sale allows dealer discount codes');
+        if (!root.textContent.includes(SITEWIDE_SALE.headline)) throw new Error('Holiday sale banner is missing');
+      } else {
+        await applyCode('INVALID');
+        if (!root.textContent.includes('Invalid discount code.')) throw new Error('Invalid dealer code has no error');
+        await applyCode('SAVE10');
+        const discounted = dealerQuote([{ id: PRODUCTS[0].id, qty: 1 }], 60, 'SHIP_TO_CUSTOMER', { discount: { type: 'percent', value: 10 } });
+        for (const amount of [discounted.customerTotal, discounted.dealerTotal, discounted.retained]) {
+          if (!root.textContent.includes(`$${amount.toFixed(2)}`)) throw new Error('Discounted dealer quote is incorrect');
+        }
+        await applyCode('SHIP4FREE');
+        if (!root.textContent.includes('Shipping: $0.00')) throw new Error('Dealer shipping code did not waive shipping');
+        button('Remove code SAVE10').click(); await tick();
+        await applyCode('FIX5');
+        const fixed = dealerQuote([{ id: PRODUCTS[0].id, qty: 1 }], 60, 'SHIP_TO_CUSTOMER', { discount: { type: 'fixed', value: 5 }, freeShipping: true });
+        for (const amount of [fixed.customerTotal, fixed.dealerTotal, fixed.retained]) {
+          if (!root.textContent.includes(`$${amount.toFixed(2)}`)) throw new Error('Fixed dealer quote is incorrect');
+        }
+        button('Remove code FIX5').click(); button('Remove code SHIP4FREE').click(); await tick();
       }
-      await applyCode('SHIP4FREE');
-      if (!root.textContent.includes('Shipping: $0.00')) throw new Error('Dealer shipping code did not waive shipping');
-      button('Remove code SAVE10').click(); await tick();
-      await applyCode('FIX5');
-      const fixed = dealerQuote([{ id: PRODUCTS[0].id, qty: 1 }], 60, 'SHIP_TO_CUSTOMER', { discount: { type: 'fixed', value: 5 }, freeShipping: true });
-      for (const amount of [fixed.customerTotal, fixed.dealerTotal, fixed.retained]) {
-        if (!root.textContent.includes(`$${amount.toFixed(2)}`)) throw new Error('Fixed dealer quote is incorrect');
-      }
-      button('Remove code FIX5').click(); button('Remove code SHIP4FREE').click(); await tick();
       if (!root.textContent.includes('Recipient name')) throw new Error('Direct shipping form is missing');
       deliverySelect.value = 'LOCAL_HANDOFF';
       deliverySelect.dispatchEvent(new window.Event('change', { bubbles: true }));

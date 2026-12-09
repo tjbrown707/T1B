@@ -3756,6 +3756,11 @@ function CartPage({ cart, setCart }) {
             })}
           </div>
 
+          {isSaleActive() && (
+            <p style={{ fontFamily: "'Rajdhani', sans-serif", color: "var(--text-secondary)", fontSize: 16 }}>
+              Your {SITEWIDE_SALE.percentOff}% holiday discount is applied automatically. Discount codes are unavailable during the sale.
+            </p>
+          )}
           {/* Discount code section — hidden while sitewide sale is active */}
           {!isSaleActive() && (
           <div style={{

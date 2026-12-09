@@ -15,10 +15,10 @@ import { PRODUCTS } from "./catalog.js";
 // switched on kept discounting every order and kept discount codes hidden long
 // after the banner said it had ended.
 export const SITEWIDE_SALE = {
-  active: false,
+  active: true,
   percentOff: 30,
-  headline: "4TH OF JULY SALE — 30% OFF SITEWIDE",
-  endDate: "2026-07-05",
+  headline: "HOLIDAY SALE — 30% OFF SITEWIDE",
+  endDate: "2026-12-31",
 };
 
 // `today` is injectable so tests can check both sides of the expiry boundary
@@ -27,14 +27,15 @@ export function isSaleActive(today = new Date()) {
   if (!SITEWIDE_SALE || !SITEWIDE_SALE.active) return false;
   if (!SITEWIDE_SALE.endDate) return true;
   // The sale runs through the whole of its final day in the shop's own terms.
-  const endOfSale = new Date(`${SITEWIDE_SALE.endDate}T23:59:59`);
+  // Arizona shop time, shared by browsers and Netlify's UTC servers.
+  const endOfSale = new Date(`${SITEWIDE_SALE.endDate}T23:59:59.999-07:00`);
   if (Number.isNaN(endOfSale.getTime())) return false;
   return today <= endOfSale;
 }
 
 export function applySale(price) {
   if (!isSaleActive() || typeof price !== "number") return price;
-  return Math.round(price * (100 - SITEWIDE_SALE.percentOff) / 100);
+  return Math.round(price * (100 - SITEWIDE_SALE.percentOff)) / 100;
 }
 
 // Canonical price lookup. NEVER trust price/bulk stored on a cart item — the
