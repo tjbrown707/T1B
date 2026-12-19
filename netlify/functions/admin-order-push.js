@@ -2,7 +2,7 @@ import { authenticateOrderManager } from './_shared/admin-auth.js';
 import { jsonResponse, readJsonBody, rejectCrossOrigin } from './_shared/http.js';
 import { pushConfig, sendPush, validEndpoint, validSubscription } from './_shared/order-push.js';
 
-const methods = 'POST, HEAD, OPTIONS';
+const methods = 'POST, GET, HEAD, OPTIONS';
 const fail = (status, error) => jsonResponse(status, { error }, methods);
 const success = payload => jsonResponse(200, payload, methods);
 
@@ -12,8 +12,10 @@ export function createPushHandler(authenticate = authenticateOrderManager, send 
     if (blocked) return blocked;
     if (request.method === 'OPTIONS') return jsonResponse(204, null, methods);
     try {
-      // Deployment health check exposes no key or subscription information.
-      if (request.method === 'HEAD') return jsonResponse(pushConfig() ? 204 : 503, null, methods);
+      // Netlify can forward HEAD requests as GET. Neither exposes keys or device information.
+      if (request.method === 'HEAD' || request.method === 'GET') {
+        return jsonResponse(pushConfig() ? 204 : 503, null, methods);
+      }
       if (request.method !== 'POST') return fail(405, 'Method not allowed.');
       const { response, user, supabase } = await authenticate(request, fail);
       if (response) return response;
