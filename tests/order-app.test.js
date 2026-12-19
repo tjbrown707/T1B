@@ -15,7 +15,7 @@ test('order app opens the existing protected queue and has real icons and staff 
   for (const shortcut of manifest.shortcuts) {
     assert.equal(STATIC_ROUTES.find(route => route.path === shortcut.url)?.staffOnly, true);
   }
-  for (const icon of [...manifest.icons, { src: '/admin/icons/apple-touch-icon.png', sizes: '180x180' }]) {
+  for (const icon of [...manifest.icons, { src: '/admin/icons/helix-apple-touch-icon.png', sizes: '180x180' }]) {
     const bytes = readFileSync(`public${icon.src}`);
     assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
     assert.equal(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, icon.sizes);
@@ -189,7 +189,7 @@ test('worker never handles APIs, mutations, storefront pages, login, or third pa
     ['/.netlify/functions/admin-orders', { mode: 'cors' }],
     ['/.netlify/functions/admin-orders', { method: 'PATCH', mode: 'cors' }],
     ['/admin/orders', { method: 'POST' }],
-    ['/admin/icons/icon-192.png', { mode: 'no-cors' }],
+    ['/admin/icons/helix-192.png', { mode: 'no-cors' }],
     ['/login?redirect=/admin/orders', {}],
     ['/products', {}],
     ['https://other.example/admin/orders', {}],

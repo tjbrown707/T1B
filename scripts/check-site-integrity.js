@@ -261,7 +261,7 @@ if (hasDist) {
     fail("The storefront must not advertise installation of the staff app.");
   }
   const orderManifest = JSON.parse(readFileSync(join(DIST, "admin/manifest.webmanifest"), "utf8"));
-  for (const asset of ["/admin/sw.js", "/admin/offline.html", "/admin/icons/apple-touch-icon.png", ...orderManifest.icons.map(icon => icon.src)]) {
+  for (const asset of ["/admin/sw.js", "/admin/offline.html", "/admin/icons/helix-apple-touch-icon.png", ...orderManifest.icons.map(icon => icon.src)]) {
     if (!existsSync(join(DIST, asset))) fail(`Order app asset is missing: ${asset}`);
   }
   const productMentions = PRODUCTS.filter(p => home.includes(`"sku":"${p.id}"`)).length;

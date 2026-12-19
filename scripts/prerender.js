@@ -331,7 +331,7 @@ function write(route, body, filePath) {
     // the service worker itself controls only /admin/.
     html = html.replace("</head>", `
     <link rel="manifest" href="/admin/manifest.webmanifest" data-order-app />
-    <link rel="apple-touch-icon" href="/admin/icons/apple-touch-icon.png" data-order-app />
+    <link rel="apple-touch-icon" href="/admin/icons/helix-apple-touch-icon.png" data-order-app />
     <meta name="theme-color" content="#090a0c" data-order-app />
     <meta name="apple-mobile-web-app-capable" content="yes" data-order-app />
     <meta name="apple-mobile-web-app-title" content="T1 Orders" data-order-app />
