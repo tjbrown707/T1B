@@ -4,10 +4,7 @@ The existing staff console is now an installable Progressive Web App (PWA).
 It uses the same staff accounts, orders, inventory, dealer pages, payment
 workflow, shipping, and PrintNode setup as the website.
 
-The changes must be released to the live website before installation works.
-No database migration, DNS change, new service, or dashboard setting is needed.
-
-## Install after release
+## Install
 
 ### iPhone or iPad
 
@@ -53,14 +50,29 @@ the address bar. On a Mac in Safari, use **File → Add to Dock**.
 - Printing still uses the configured PrintNode computer and printers. Installing
   the app on a phone does not replace that connection.
 
-This version does not add push notifications or app-store distribution.
+## New order alerts on iPhone
+
+1. On iOS 16.4 or newer, open **T1 Orders** from your Home Screen and sign in
+   with your staff account. Finish any open work and tap **Update app** if shown.
+2. Tap **Enable alerts** and choose **Allow**. Only do this on a personal device.
+3. Tap **Send test**. Look for “Order alerts are working.” You can repeat this
+   under **Alerts on**. Check **Settings → Notifications → T1 Orders** and
+   Focus settings if you don't see it.
+4. Tap a new order notification to open the app. If you were already working
+   in it, finish your edits and tap **View new orders** for a fresh list.
+
+Each installed device opts in separately. Alerts stay on after sign-out. Tap
+**Alerts on → Turn off alerts** before handing the device to anyone else.
+Only a new order triggers an alert. The alert contains no customer or payment
+details. Delivery depends on your phone and network. Existing email alerts
+continue independently.
 
 ## Implementation and verification
 
 The manifest starts at `/admin/orders`; its `/` display scope keeps the existing
 `/login` and account pages inside the installed window. Installation metadata is
 advertised only on staff routes and their login/signup redirects. The service
-worker's narrower `/admin/` scope handles only staff navigations and caches only
+worker's narrower `/admin/` scope handles staff navigations and push events and caches only
 `/admin/offline.html`. API requests and mutations go straight to the network.
 
 The worker and staff responses use `Cache-Control: no-store`. The offline file

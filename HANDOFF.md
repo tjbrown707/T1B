@@ -11,7 +11,15 @@ The existing staff console now has a PWA layer: **Tier One Orders**, starting at
 `/admin/orders`, with home-screen icons, a compact staff header, installation
 help/prompt, and a generic offline launch screen. Orders, inventory, dealers,
 authentication, payments, and printing retain their existing server workflows.
-No database, DNS, credentials, or dashboard change is required.
+
+Staff can opt in to generic new order alerts from the installed app. The
+`staff_order_push` migration adds server-only device and delivery tables.
+Only new order inserts enqueue alerts. Checkout starts delivery after commit,
+and `retry-order-push` checks every five minutes for interrupted sends.
+Keep the production Netlify Functions secret `T1_ORDER_PUSH_VAPID_20261219`
+stable. It holds the Web Push key pair as JSON. Devices subscribe with the
+public key and staff access is checked again on delivery. Keep private keys,
+endpoints and subscription keys out of logs and client bundles.
 
 Only the generic `/admin/offline.html` is cached. The worker controls `/admin/`
 and never caches authenticated HTML, API responses, or customer data. Its
@@ -19,7 +27,7 @@ manifest display scope is `/` so the existing `/login` and account flow stays
 inside the installed window. Staff installation metadata is omitted on the
 storefront. Connection loss pauses the open staff console; reconnecting requires
 an explicit reload before interaction resumes. There is no offline mutation
-queue, push notification system, or automatic reload during work.
+queue or automatic reload during work.
 
 Read `ORDER_APP_SETUP.md` for installation steps, printing dependencies, update
 behavior, and real-device acceptance checks. The owner authorized production

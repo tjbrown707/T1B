@@ -55,6 +55,9 @@ export function initOrderApp() {
     publish({ installed: true, canInstall: false });
   });
   if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', event => {
+      if (event.data?.type === 'OPEN_ORDER_ALERT') publish({ newOrder: true });
+    });
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       // Never reload an open payment/packing form merely because a deploy
       // happened. The operator explicitly chooses when to load an update.
@@ -91,9 +94,9 @@ async function registerOrderWorker() {
       if (registration.waiting && navigator.serviceWorker.controller) publish({ updateAvailable: true });
     };
     checkWaiting();
-    registration.addEventListener('updatefound', () => {
-      registration.installing?.addEventListener('statechange', checkWaiting);
-    });
+    const watchUpdate = () => registration.installing?.addEventListener('statechange', checkWaiting);
+    watchUpdate();
+    registration.addEventListener('updatefound', watchUpdate);
     // A long-lived installed window also checks for a new version on return.
     window.addEventListener('focus', () => { registration.update().catch(() => {}); });
   } catch {
