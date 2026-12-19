@@ -8061,11 +8061,10 @@ const ORDER_APP_BUTTON = { padding: "10px 14px", minHeight: 44, background: "tra
 
 function OrderAppHeader() {
   const { isLoggedIn } = useAuth();
-  return <header style={{ position: "fixed", inset: "0 0 auto", zIndex: 1000, padding: "calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px))", background: "var(--bg-primary)", borderBottom: "1px solid var(--border)" }}>
+  return <header style={{ position: "fixed", inset: "0 0 auto", zIndex: 1000, padding: "calc(4px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px))", background: "var(--bg-primary)", borderBottom: "1px solid var(--border)" }}>
     <div style={{ maxWidth: 1232, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-      <Link to="/admin/orders" aria-label="Tier One Orders" style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text-primary)", textDecoration: "none" }}>
-        <img src="/admin/icons/icon-192.png" width="44" height="44" alt="" />
-        <span><strong style={{ display: "block", fontFamily: "'Orbitron', sans-serif", fontSize: 13 }}>TIER ONE</strong><span style={{ color: "var(--text-dim)", fontSize: 14 }}>Orders & fulfillment</span></span>
+      <Link to="/admin/orders" aria-label="Tier One Orders" style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
+        <img src="/logo-wide.png" alt="Tier One BioSystems" width="600" height="242" style={{ width: 168, maxWidth: "100%", height: "auto" }} />
       </Link>
       <Link to={isLoggedIn ? "/account" : "/"} style={ORDER_APP_BUTTON}>{isLoggedIn ? "Account" : "Website"}</Link>
     </div>
