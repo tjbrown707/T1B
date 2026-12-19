@@ -106,7 +106,7 @@ export function syncOrderAppMetadata(location) {
   const enabled = isOrderAppLocation(location);
   const entries = [
     ['link', 'rel', 'manifest', 'href', '/admin/manifest.webmanifest'],
-    ['link', 'rel', 'apple-touch-icon', 'href', '/admin/icons/apple-touch-icon.png'],
+    ['link', 'rel', 'apple-touch-icon', 'href', '/admin/icons/helix-apple-touch-icon.png'],
     ['meta', 'name', 'theme-color', 'content', '#090a0c'],
     ['meta', 'name', 'apple-mobile-web-app-capable', 'content', 'yes'],
     ['meta', 'name', 'apple-mobile-web-app-title', 'content', 'T1 Orders'],
