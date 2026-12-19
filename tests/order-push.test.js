@@ -40,6 +40,18 @@ test('push requests are encrypted, scoped to allowed providers and never follow 
   assert.equal(status, 201);
 });
 
+test('deployment probes return only configuration status, even when HEAD is forwarded as GET', async t => {
+  setup(t);
+  const handler = createPushHandler();
+  for (const method of ['GET', 'HEAD']) {
+    const response = await handler(new Request('https://www.tierone.bio/.netlify/functions/admin-order-push', { method }));
+    assert.equal(response.status, 204);
+    assert.equal(await response.text(), '');
+  }
+  globalThis.Netlify.env.get = () => undefined;
+  assert.equal((await handler(new Request('https://www.tierone.bio/.netlify/functions/admin-order-push'))).status, 503);
+});
+
 test('only staff can enroll, test or disable their own device, and only the public key is exposed', async t => {
   setup(t);
   const denied = createPushHandler(async (_, fail) => ({ response: fail(403, 'Staff only') }));
