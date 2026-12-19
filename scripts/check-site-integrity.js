@@ -209,6 +209,9 @@ if (hasDist) {
       fail(`dist/${file} links to the hidden research library.`);
     }
     if (route.staffOnly) {
+      if (!html.includes('rel="manifest" href="/admin/manifest.webmanifest"')) {
+        fail(`dist/${file} is missing the order app manifest.`);
+      }
       if (!route.noindex || !html.includes('<meta name="robots" content="noindex, nofollow" />')) {
         fail(`dist/${file} must not be indexed.`);
       }
@@ -254,6 +257,13 @@ if (hasDist) {
   // Structured data must describe the page it is on. If a single document
   // carries every product, it describes none of them.
   const home = readFileSync(join(DIST, "index.html"), "utf8");
+  if (home.includes('rel="manifest"')) {
+    fail("The storefront must not advertise installation of the staff app.");
+  }
+  const orderManifest = JSON.parse(readFileSync(join(DIST, "admin/manifest.webmanifest"), "utf8"));
+  for (const asset of ["/admin/sw.js", "/admin/offline.html", "/admin/icons/apple-touch-icon.png", ...orderManifest.icons.map(icon => icon.src)]) {
+    if (!existsSync(join(DIST, asset))) fail(`Order app asset is missing: ${asset}`);
+  }
   const productMentions = PRODUCTS.filter(p => home.includes(`"sku":"${p.id}"`)).length;
   if (productMentions > 1) {
     fail(`The homepage carries Product schema for ${productMentions} products; emit Product only on product pages.`);

@@ -1,6 +1,6 @@
 import { canAssignOrderLots, initialLotQuantities, validateLotQuantities } from "./src/data/lot-assignment.js";
 import { needsOrderCopy } from "./src/data/packing-slip.js";
-import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore, lazy, Suspense } from "react";
 import { Routes, Route, Navigate, Outlet, Link, useNavigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabaseClient";
 import { useProductAvailability } from "./src/useProductAvailability.js";
@@ -8,6 +8,7 @@ import { estimatedBackorderDate, formatShipDate } from "./src/data/backorders.js
 import { useAuth } from "./src/AuthContext.jsx";
 import { dealerQuote, money, readDealerPending } from "./src/data/dealers.js";
 import { loginUrl, safeReturnPath, requiresLogin } from "./src/data/access.js";
+import { getOrderAppState, subscribeOrderApp, isOrderAppLocation, syncOrderAppMetadata, installOrderApp, loadOrderAppUpdate } from "./src/order-app.js";
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 // The catalog, the lab summaries and the article metadata are plain data and
@@ -673,6 +674,11 @@ style.textContent = `
   button, input, select, textarea { font-family: inherit; }
 
   #root { min-height: 100vh; }
+
+  .order-app { padding-top: calc(88px + env(safe-area-inset-top, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .order-app-content > main, .order-app-content > div { padding-top: 24px !important; }
+  .order-app-content button, .order-app-content input, .order-app-content select { min-height: 44px; }
+  .order-app-content input, .order-app-content select, .order-app-content textarea { font-size: 16px !important; }
 
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: var(--bg-primary); }
@@ -8051,6 +8057,48 @@ function ProductPage({ onAddToCart }) {
   </>);
 };
 
+const ORDER_APP_BUTTON = { padding: "10px 14px", minHeight: 44, background: "transparent", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-primary)", fontWeight: 700, fontSize: 15, cursor: "pointer", textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" };
+
+function OrderAppHeader() {
+  const { isLoggedIn } = useAuth();
+  return <header style={{ position: "fixed", inset: "0 0 auto", zIndex: 1000, padding: "calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px))", background: "var(--bg-primary)", borderBottom: "1px solid var(--border)" }}>
+    <div style={{ maxWidth: 1232, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+      <Link to="/admin/orders" aria-label="Tier One Orders" style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--text-primary)", textDecoration: "none" }}>
+        <img src="/admin/icons/icon-192.png" width="44" height="44" alt="" />
+        <span><strong style={{ display: "block", fontFamily: "'Orbitron', sans-serif", fontSize: 13 }}>TIER ONE</strong><span style={{ color: "var(--text-dim)", fontSize: 14 }}>Orders & fulfillment</span></span>
+      </Link>
+      <Link to={isLoggedIn ? "/account" : "/"} style={ORDER_APP_BUTTON}>{isLoggedIn ? "Account" : "Website"}</Link>
+    </div>
+  </header>;
+}
+
+function OrderAppTools() {
+  const app = useSyncExternalStore(subscribeOrderApp, getOrderAppState);
+  const [showHelp, setShowHelp] = useState(false);
+  return <aside aria-label="Order app" style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px", fontSize: 16 }}>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+      <span style={{ color: app.online && !app.needsRefresh ? "var(--text-dim)" : "#fbbf24" }} role="status">
+        {!app.online ? "Offline · Order actions are paused" : app.needsRefresh ? "Connection restored · Reload before making changes" : "Live connection required"}
+      </span>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {app.online && app.needsRefresh && <button type="button" style={ORDER_APP_BUTTON} onClick={() => window.location.reload()}>Reload current data</button>}
+        {app.updateAvailable && !app.needsRefresh && <button type="button" style={ORDER_APP_BUTTON} onClick={loadOrderAppUpdate}>Update app</button>}
+        {!app.installed && <button type="button" style={ORDER_APP_BUTTON} aria-expanded={app.canInstall ? undefined : showHelp} onClick={app.canInstall ? installOrderApp : () => setShowHelp(value => !value)}>Install app</button>}
+      </div>
+    </div>
+    {!app.online && <p role="alert" style={{ marginTop: 12, padding: 14, border: "1px solid #735c26", color: "#fbbf24" }}>Reconnect, then reload to see current orders and stock. No offline changes are queued. If a connection dropped while saving, check the order after reloading before trying again.</p>}
+    {app.updateAvailable && <p style={{ color: "var(--text-dim)", marginTop: 10 }}>An update is ready. Finish any open work before updating.</p>}
+    {showHelp && !app.installed && <div style={{ padding: 16, marginTop: 12, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-card)", lineHeight: 1.7 }}>
+      <strong style={{ color: "var(--text-primary)" }}>Install Tier One Orders</strong>
+      <p style={{ color: "var(--text-secondary)" }}>iPhone or iPad: open this page in Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add.</p>
+      <p style={{ color: "var(--text-secondary)" }}>Android: open this page in Chrome, tap the menu (⋮), then Install app or Add to Home screen.</p>
+      <p style={{ color: "var(--text-secondary)" }}>Computer: use Chrome or Edge’s install icon in the address bar, or Safari’s File → Add to Dock.</p>
+      <p style={{ color: "var(--text-dim)", marginTop: 8 }}>Open the new T1 Orders icon and sign in with your staff account. A live connection is required.</p>
+    </div>}
+    {app.error && <p role="status" style={{ color: "var(--text-secondary)", marginTop: 10 }}>{app.error}</p>}
+  </aside>;
+}
+
 export default function App() {
   const { isLoggedIn, loading: authLoading } = useAuth();
   const [ageVerified, setAgeVerified] = useState(() => {
@@ -8071,6 +8119,11 @@ export default function App() {
   const [cartPopupVisible, setCartPopupVisible] = useState(false);
   const cartPopupTimer = useRef(null);
   const location = useLocation();
+  const orderApp = isOrderAppLocation(location);
+  const appConnection = useSyncExternalStore(subscribeOrderApp, getOrderAppState);
+  useEffect(() => {
+    syncOrderAppMetadata(location);
+  }, [location]);
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [location.pathname]);
@@ -8171,7 +8224,7 @@ export default function App() {
         }} />
       )}
       <div inert={!ageVerified ? true : undefined}>
-      <Header cartCount={cart.reduce((sum, i) => sum + i.qty, 0)} />
+      {orderApp ? <OrderAppHeader /> : <Header cartCount={cart.reduce((sum, i) => sum + i.qty, 0)} />}
       {isLoggedIn && !authLoading && <CartPopup cart={cart} visible={cartPopupVisible} onClose={() => setCartPopupVisible(false)} />}
       {isLoggedIn && !authLoading && selectedProduct && (
         <ProductQuickView
@@ -8181,6 +8234,9 @@ export default function App() {
           onViewDetails={(product) => navigate(`/product/${product.id}`)}
         />
       )}
+      <div className={orderApp ? "order-app" : undefined}>
+      {orderApp && <OrderAppTools />}
+      <div className={orderApp ? "order-app-content" : undefined} inert={orderApp && (!appConnection.online || appConnection.needsRefresh) ? true : undefined}>
       <Routes>
         <Route path="/" element={<HomePage onAddToCart={addToCart} onSelectProduct={setSelectedProduct} ageVerified={ageVerified} />} />
         <Route element={<RequireLogin />}>
@@ -8212,6 +8268,8 @@ export default function App() {
         <Route path="/security" element={<SecurityPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      </div>
+      </div>
       </div>
     </div>
   );
