@@ -112,6 +112,7 @@ const ROUTES = [
   { path: "/admin/orders", expect: "Change Delivery Method", signedIn: true, exerciseFulfillment: true },
   { path: "/admin/orders", expect: "Edit Amount Received", signedIn: true, exercisePaymentEmail: true },
   { path: "/admin/orders", expect: "Save Lot Assignment", signedIn: true, exerciseLotAssignment: true },
+  { path: "/admin/orders", expect: "ORDER MANAGEMENT", signedIn: true, exerciseOrderApp: true },
   { path: "/admin/inventory", expect: "RECEIVE A NEW LOT", signedIn: true, exerciseInventory: true },
   { path: '/dealer', expect: 'SIGN IN', forbidBody: ['Dealer orders', 'New customer order'] },
   { path: '/dealer', expect: 'New customer order', signedIn: true, exerciseDealer: true, requireBody: ['You keep 60%', 'Still owed to Tier One', 'Discount code'] },
@@ -140,6 +141,7 @@ for (const {
   exerciseInventory = false,
   exerciseDealer = false,
   exerciseDealersAdmin = false,
+  exerciseOrderApp = false,
 } of ROUTES) {
   const errors = [];
   const forbiddenHeadHits = new Set();
@@ -155,7 +157,7 @@ for (const {
     { url: `https://www.tierone.bio${route}`, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole }
   );
   const { window } = dom;
-  const fixtureUser = { id: "11111111-1111-4111-8111-111111111111", email: "researcher@example.com", role: "authenticated", app_metadata: (exerciseFulfillment || exerciseLotAssignment || exercisePaymentEmail || exerciseInventory || exerciseDealersAdmin) ? { role: "admin" } : {}, user_metadata: {}, email_confirmed_at: "2026-01-01T00:00:00Z" };
+  const fixtureUser = { id: "11111111-1111-4111-8111-111111111111", email: "researcher@example.com", role: "authenticated", app_metadata: (exerciseFulfillment || exerciseLotAssignment || exercisePaymentEmail || exerciseInventory || exerciseDealersAdmin || exerciseOrderApp) ? { role: "admin" } : {}, user_metadata: {}, email_confirmed_at: "2026-01-01T00:00:00Z" };
   const fixtureSession = {
     access_token: "smoke-access-token", refresh_token: "smoke-refresh-token", token_type: "bearer",
     expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: fixtureUser,
@@ -568,6 +570,39 @@ for (const {
       if (window.location.pathname !== "/login" || root.textContent.includes("RESEARCH PROFILE")) errors.push("Signing out failed to close the product gate");
       if (JSON.parse(window.localStorage.getItem("t1b-cart"))[0]?.qty !== 2) errors.push("Sign-in/sign-out lost the saved cart");
     } catch (error) { errors.push(`Login journey: ${error.message}`); }
+  }
+  if (exerciseOrderApp) {
+    try {
+      const tick = () => new Promise(resolve => setTimeout(resolve, 80));
+      const install = () => [...window.document.querySelectorAll('button')].find(button => button.textContent === 'Install app');
+      if (!window.document.querySelector('link[rel="manifest"]') || !window.document.querySelector('.order-app')) throw new Error('Order app shell or manifest missing');
+      if (root.textContent.includes('Ends December')) throw new Error('Storefront sale banner leaked into staff app');
+      install().click();
+      await tick();
+      if (!root.textContent.includes('Add to Home Screen')) throw new Error('iPhone installation steps missing');
+      let prompted = 0;
+      const offer = new window.Event('beforeinstallprompt', { cancelable: true });
+      offer.prompt = async () => { prompted++; };
+      offer.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(offer);
+      await tick();
+      install().click();
+      await tick();
+      if (prompted !== 1) throw new Error('Install button did not open browser prompt');
+      window.dispatchEvent(new window.Event('appinstalled'));
+      await tick();
+      if (install()) throw new Error('Install button remained after installation');
+      window.dispatchEvent(new window.Event('offline'));
+      await tick();
+      if (!window.document.querySelector('.order-app-content[inert]') || !root.textContent.includes('Order actions are paused')) throw new Error('Offline actions were not paused');
+      window.dispatchEvent(new window.Event('online'));
+      await tick();
+      if (!window.document.querySelector('.order-app-content[inert]') || !root.textContent.includes('Reload current data')) throw new Error('Reconnection enabled stale actions before reload');
+      window.history.pushState(null, '', '/');
+      window.dispatchEvent(new window.PopStateEvent('popstate'));
+      await tick();
+      if (window.document.querySelector('link[rel="manifest"]') || window.document.querySelector('.order-app-content[inert]')) throw new Error('Staff installation or offline block leaked into storefront');
+    } catch (error) { errors.push(`Order app journey: ${error.message}`); }
   }
   const ok = hasContent && gateShowing && dismissed && heroFillsDesktop && privateHeadClean && publicBodyClean && expectedHeadSeen && expectedRobotsSeen && privateRobotsClean && errors.length === 0;
   if (!ok) failures++;

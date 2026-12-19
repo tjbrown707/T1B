@@ -13,8 +13,10 @@ import '@fontsource/orbitron/800.css'
 import '@fontsource/orbitron/900.css'
 import App from './App.jsx'
 import { initAnalyticsIfGranted } from './analytics.js'
+import { initOrderApp } from './order-app.js'
 
 initAnalyticsIfGranted()
+initOrderApp()
 
 // createRoot (not hydrateRoot) — the prerendered markup in #root is a crawler
 // fallback, not a hydration source, and React clears it on first render.

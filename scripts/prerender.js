@@ -325,6 +325,18 @@ const routes = allRoutes();
 
 function write(route, body, filePath) {
   let html = baseShell.replace("</head>", `  ${headFor(route, articles)}\n  </head>`);
+  if (route.staffOnly) {
+    // Present before JavaScript runs so a direct visit can discover the app.
+    // The manifest's root scope keeps the existing /login flow in its window;
+    // the service worker itself controls only /admin/.
+    html = html.replace("</head>", `
+    <link rel="manifest" href="/admin/manifest.webmanifest" data-order-app />
+    <link rel="apple-touch-icon" href="/admin/icons/apple-touch-icon.png" data-order-app />
+    <meta name="theme-color" content="#090a0c" data-order-app />
+    <meta name="apple-mobile-web-app-capable" content="yes" data-order-app />
+    <meta name="apple-mobile-web-app-title" content="T1 Orders" data-order-app />
+  </head>`);
+  }
   html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`);
   const target = join(DIST, filePath);
   mkdirSync(dirname(target), { recursive: true });

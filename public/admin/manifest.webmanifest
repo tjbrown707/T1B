@@ -1,0 +1,22 @@
+{
+  "id": "/admin/orders",
+  "name": "Tier One Orders",
+  "short_name": "T1 Orders",
+  "description": "Tier One BioSystems staff orders, inventory, and fulfillment.",
+  "lang": "en",
+  "start_url": "/admin/orders",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090a0c",
+  "theme_color": "#090a0c",
+  "icons": [
+    { "src": "/admin/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/admin/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/admin/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Orders", "url": "/admin/orders" },
+    { "name": "Inventory", "url": "/admin/inventory" },
+    { "name": "Dealers", "url": "/admin/dealers" }
+  ]
+}

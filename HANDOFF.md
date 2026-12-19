@@ -5,6 +5,33 @@ records state that is not obvious from the code or the git log.
 
 ---
 
+## Staff order-management PWA — December 2026
+
+The existing staff console now has a PWA layer: **Tier One Orders**, starting at
+`/admin/orders`, with home-screen icons, a compact staff header, installation
+help/prompt, and a generic offline launch screen. Orders, inventory, dealers,
+authentication, payments, and printing retain their existing server workflows.
+No database, DNS, credentials, or dashboard change is required.
+
+Only the generic `/admin/offline.html` is cached. The worker controls `/admin/`
+and never caches authenticated HTML, API responses, or customer data. Its
+manifest display scope is `/` so the existing `/login` and account flow stays
+inside the installed window. Staff installation metadata is omitted on the
+storefront. Connection loss pauses the open staff console; reconnecting requires
+an explicit reload before interaction resumes. There is no offline mutation
+queue, push notification system, or automatic reload during work.
+
+Read `ORDER_APP_SETUP.md` for installation steps, printing dependencies, update
+behavior, and real-device acceptance checks. The owner authorized production
+publishing on December 19. Release uses the required GitHub `verify` check and
+Netlify's existing Git deployment. Real-device installation remains pending.
+Validation: `npm run verify` passed with zero lint issues, 270 tests, route smoke
+including the rendered install/offline/reconnection journey, production build,
+secret scan, and site integrity checks. Chrome preview confirmed the staff
+sign-in redirect and generic offline page. Real-device installation is pending.
+
+---
+
 ## Holiday sale — December 2026
 
 The owner requested 30% off the entire site through December 31, 2026.
