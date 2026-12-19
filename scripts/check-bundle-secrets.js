@@ -55,6 +55,11 @@ function findServiceRoleJwts(text) {
 
 const PATTERNS = [
   {
+    label: "Web Push signing credentials",
+    regex: /T1_ORDER_PUSH_VAPID_20261219/g,
+    fix: "Only the public push key may be served to signed-in staff.",
+  },
+  {
     label: "Supabase secret key (sb_secret_…)",
     regex: /sb_secret_[A-Za-z0-9_-]{8,}/g,
     fix: "Remove it from the browser code and rotate it in Supabase → Settings → API Keys.",

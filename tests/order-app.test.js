@@ -168,8 +168,38 @@ function workerHarness() {
     listeners.fetch({ request: { url: new URL(path, self.location.origin).href, method, mode }, respondWith: value => { response = value; } });
     return response;
   }
-  return { lifecycle, request, listeners, stored, deleted, calls, setNetwork: value => { network = value; }, getSkips: () => skips, getClaims: () => claims };
+  return { self, lifecycle, request, listeners, stored, deleted, calls, setNetwork: value => { network = value; }, getSkips: () => skips, getClaims: () => claims };
 }
+
+test('order and test pushes display safe text, open only orders, and preserve active forms', async () => {
+  const { self, listeners } = workerHarness();
+  let shown, opened, pending, focused, message;
+  const waitUntil = p => { pending = p; };
+  self.registration = { showNotification: async (title, options) => { shown = { title, ...options }; } };
+  const id = '55555555-1111-4111-8111-111111111111';
+  listeners.push({ data: { json: () => ({ type: 'order', id, name: 'Private', url: 'https://bad.example' }) }, waitUntil });
+  await pending;
+  assert.equal(shown.title, 'New order');
+  assert.equal(shown.tag, id);
+  assert.doesNotMatch(JSON.stringify(shown), /Private|bad.example/);
+  self.clients.openWindow = async path => { opened = path; };
+  self.clients.matchAll = async () => [];
+  const notification = { ...shown, close() {} };
+  listeners.notificationclick({ notification, waitUntil });
+  await pending;
+  assert.equal(opened, '/admin/orders');
+  opened = null;
+  self.clients.matchAll = async () => [{ url: 'https://www.tierone.bio/admin/inventory',
+    focus() { focused = true; }, postMessage(m) { message = m.type; } }];
+  listeners.notificationclick({ notification, waitUntil });
+  await pending;
+  assert.equal(opened, null);
+  assert.equal(focused, true);
+  assert.equal(message, 'OPEN_ORDER_ALERT');
+  listeners.push({ data: { json: () => ({ type: 'test' }) }, waitUntil });
+  await pending;
+  assert.match(shown.body, /alerts are working/);
+});
 
 test('worker caches only a generic offline page and cleans up only its own older caches', async () => {
   const worker = workerHarness();

@@ -26,6 +26,33 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data?.type === 'ACTIVATE_UPDATE') self.skipWaiting();
+  if (event.data?.type === 'CHECK_ALERTS') event.ports[0]?.postMessage('READY');
+});
+
+self.addEventListener('push', event => {
+  let payload;
+  try { payload = event.data?.json(); } catch { /* Always display a visible, generic notification. */ }
+  const test = payload?.type === 'test';
+  const order = payload?.type === 'order';
+  const id = order && /^[a-f0-9-]{36}$/.test(payload.id) ? payload.id : null;
+  event.waitUntil(self.registration.showNotification(order ? 'New order' : 'Tier One Orders', {
+    body: test ? 'Order alerts are working.' : 'Open Tier One Orders to review the order list.',
+    icon: '/admin/icons/helix-192.png',
+    ...(id && { tag: id }),
+    data: { order },
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window' });
+    const app = windows.find(client => new URL(client.url).pathname.startsWith('/admin/'));
+    if (!app) return self.clients.openWindow('/admin/orders');
+    // Don't automatically navigate away from an unfinished staff form.
+    if (event.notification.data?.order) app.postMessage({ type: 'OPEN_ORDER_ALERT' });
+    return app.focus();
+  })());
 });
 
 self.addEventListener('fetch', event => {

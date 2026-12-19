@@ -17,6 +17,7 @@ import {
   rejectCrossOrigin,
 } from "./_shared/http.js";
 import { sendStaffOrderCreatedEmail } from "./_shared/order-created-email.js";
+import { dispatchOrderPush } from "./_shared/order-push.js";
 import { deliverOrderReceipt } from "./_shared/order-receipt.js";
 import { clientIp, readTurnstileToken, verifyTurnstileToken } from "./_shared/turnstile.js";
 
@@ -40,7 +41,7 @@ export function createOrderHandler({
   createClient = defaultCreateClient,
   fetchImpl = globalThis.fetch,
 } = {}) {
-  return async function handler(request) {
+  return async function handler(request, context) {
   const blocked = rejectCrossOrigin(request, "POST, OPTIONS");
   if (blocked) return blocked;
   if (request.method === "OPTIONS") return jsonResponse(204, null, "POST, OPTIONS");
@@ -184,6 +185,10 @@ export function createOrderHandler({
   if (saved.dealer_sale && ['CANCELLED', 'REFUNDED'].includes(saved.payment_status)) {
     return fail(409, 'This dealer order was cancelled or refunded. Review your order history and start a new order before paying.');
   }
+
+  // The database queues alerts on INSERT only. The scheduled worker also
+  // recovers committed orders if this request ends before dispatch.
+  if (context?.waitUntil) context.waitUntil(dispatchOrderPush(supabase, saved.id));
 
   // The customer receipt is copied from this saved, server-priced row into a
   // protected outbox before Resend is called. The current staff alert remains

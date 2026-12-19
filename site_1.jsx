@@ -9,6 +9,7 @@ import { useAuth } from "./src/AuthContext.jsx";
 import { dealerQuote, money, readDealerPending } from "./src/data/dealers.js";
 import { loginUrl, safeReturnPath, requiresLogin } from "./src/data/access.js";
 import { getOrderAppState, subscribeOrderApp, isOrderAppLocation, syncOrderAppMetadata, installOrderApp, loadOrderAppUpdate } from "./src/order-app.js";
+import OrderAlerts from "./src/OrderAlerts.jsx";
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 // The catalog, the lab summaries and the article metadata are plain data and
@@ -8073,6 +8074,8 @@ function OrderAppHeader() {
 
 function OrderAppTools() {
   const app = useSyncExternalStore(subscribeOrderApp, getOrderAppState);
+  const { user, session } = useAuth();
+  const staff = session?.access_token && hasOrderManagerRole(user);
   const [showHelp, setShowHelp] = useState(false);
   return <aside aria-label="Order app" style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px", fontSize: 16 }}>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
@@ -8080,6 +8083,12 @@ function OrderAppTools() {
         {!app.online ? "Offline · Order actions are paused" : app.needsRefresh ? "Connection restored · Reload before making changes" : "Live connection required"}
       </span>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {staff && app.installed && app.online && !app.needsRefresh && !app.updateAvailable && (
+          window.Notification && navigator.serviceWorker
+            ? <OrderAlerts key={user.id} token={session.access_token} buttonStyle={ORDER_APP_BUTTON} />
+            : <small>On iPhone, order alerts require iOS 16.4 or later and the Home Screen app.</small>
+        )}
+        {staff && app.newOrder && !app.needsRefresh && <a href="/admin/orders" style={ORDER_APP_BUTTON}>View new orders</a>}
         {app.online && app.needsRefresh && <button type="button" style={ORDER_APP_BUTTON} onClick={() => window.location.reload()}>Reload current data</button>}
         {app.updateAvailable && !app.needsRefresh && <button type="button" style={ORDER_APP_BUTTON} onClick={loadOrderAppUpdate}>Update app</button>}
         {!app.installed && <button type="button" style={ORDER_APP_BUTTON} aria-expanded={app.canInstall ? undefined : showHelp} onClick={app.canInstall ? installOrderApp : () => setShowHelp(value => !value)}>Install app</button>}

@@ -171,6 +171,41 @@ for (const {
     String(url).includes("/product-availability") ? { products: PRODUCTS.map(product => ({ id: product.id, available: product.id === "bpc157-5" ? 0 : 50, estimatedShipDate: product.id === "bpc157-5" ? "2026-10-02" : null })) } : String(url).includes('/dealers') ? { dealer: null, orders: [], summary: {} } : String(url).includes("/token") ? fixtureSession : String(url).includes("/orders") ? [] : {}
   ), { status: 200, headers: { "Content-Type": "application/json" } });
   let fulfillmentRequest;
+  const alertActions = [];
+  if (exerciseOrderApp) {
+    const worker = new window.EventTarget();
+    const reg = new window.EventTarget();
+    const endpoint = 'https://web.push.apple.com/device';
+    let current = null;
+    reg.active = { postMessage: (_, [port]) => port.postMessage('READY') };
+    reg.update = async () => {};
+    reg.pushManager = {
+      getSubscription: async () => current,
+      subscribe: async options => {
+        if (!options.userVisibleOnly || options.applicationServerKey.length !== 65) throw new Error('Invalid push options');
+        current = { endpoint, toJSON: () => ({ endpoint }), unsubscribe: async () => { current = null; } };
+        return current;
+      },
+    };
+    worker.ready = Promise.resolve(reg);
+    worker.register = async () => reg;
+    Object.defineProperty(window.navigator, 'serviceWorker', { value: worker });
+    Object.defineProperty(window, 'isSecureContext', { value: true });
+    window.MessageChannel = globalThis.MessageChannel;
+    window.Notification = { permission: 'default', requestPermission: async () => {
+      alertActions.push('permission');
+      return alertActions.filter(a => a === 'permission').length === 1 ? 'denied' : 'granted';
+    } };
+    const originalFetch = window.fetch;
+    window.fetch = async (url, options) => {
+      if (!String(url).includes('/admin-order-push')) return originalFetch(url, options);
+      const { action, subscription, endpoint: target } = JSON.parse(options.body);
+      if (options.headers.Authorization !== 'Bearer smoke-access-token') throw new Error('Missing staff authorization');
+      if (action !== 'status' && (subscription?.endpoint || target) !== endpoint) throw new Error('Wrong device');
+      alertActions.push(action);
+      return Response.json({ enabled: action === 'enable', publicKey: 'A'.repeat(87) });
+    };
+  }
   let lotRequest;
   if (exerciseLotAssignment) {
     const oldId = "33333333-3333-4333-8333-333333333333", newId = "44444444-4444-4444-8444-444444444444";
@@ -592,6 +627,20 @@ for (const {
       window.dispatchEvent(new window.Event('appinstalled'));
       await tick();
       if (install()) throw new Error('Install button remained after installation');
+      const clickAlert = async label => {
+        const button = [...window.document.querySelectorAll('button')].find(b => b.textContent === label);
+        if (!button) throw new Error('Missing ' + label);
+        button.click();
+        await tick();
+      };
+      if (alertActions.join() !== 'status') throw new Error('Unexpected initial push state ' + alertActions);
+      await clickAlert('Enable alerts');
+      if (!root.textContent.includes('Settings → Notifications')) throw new Error('Missing permission guidance');
+      await clickAlert('Enable alerts');
+      await clickAlert('Send test');
+      if (!root.textContent.includes('Test sent')) throw new Error('Test push failed');
+      await clickAlert('Turn off alerts');
+      if (alertActions.join() !== 'status,permission,permission,enable,test,disable') throw new Error('Unexpected alert actions ' + alertActions);
       window.dispatchEvent(new window.Event('offline'));
       await tick();
       if (!window.document.querySelector('.order-app-content[inert]') || !root.textContent.includes('Order actions are paused')) throw new Error('Offline actions were not paused');
