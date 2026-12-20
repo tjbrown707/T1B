@@ -23,3 +23,17 @@ export function yearMonths(data, year) {
     return { ...entry, totals: financialTotals([entry]) };
   });
 }
+
+export function investmentTotals(entries, period = "") {
+  const totals = { amount: 0, freight: 0, inventory: 0, undated: 0, count: 0 };
+  for (const row of entries) {
+    if (row.voided || (period && !row.paid_on?.startsWith(period))) continue;
+    const cents = Math.round(Number(row.amount) * 100);
+    totals.count++;
+    totals.amount += cents;
+    totals.freight += Math.round(Number(row.freight) * 100);
+    if (row.category === "Inventory") totals.inventory += cents;
+    if (!row.paid_on) totals.undated += cents;
+  }
+  return totals;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { financialTotals, yearMonths } from "./data/finance.js";
+import { financialTotals, investmentTotals, yearMonths } from "./data/finance.js";
 import "./finance.css";
 
 const labels = "January February March April May June July August September October November December".split(" ");
@@ -54,7 +54,9 @@ export default function FinanceDashboard({ token }) {
     setStatus({ busy: true });
     run(token, entry);
   }
-  const years = [...new Set([currentYear(), year, ...(data?.months || []).map(m => m.month.slice(0,4))])].sort().reverse();
+  const investments = data?.investments ?? [];
+  const years = [...new Set([currentYear(), year, ...(data?.months || []).map(m => m.month.slice(0,4)),
+    ...investments.filter(i => i.paid_on && !i.voided).map(i => i.paid_on.slice(0,4))])].sort().reverse();
   const months = yearMonths(data?.months || [], year);
   const selected = months.find(m => m.month === month);
   const totals = selected?.totals ?? financialTotals(months);
@@ -68,7 +70,7 @@ export default function FinanceDashboard({ token }) {
       <button disabled={status.busy} onClick={() => refresh()}>Refresh</button>
     </div>
     <nav className="fin-nav" aria-label="Finance">
-      {["Performance","Lot costs"].map(label => <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>
+      {["Performance","Lot costs","Investment"].map(label => <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>
         {label}{label === "Lot costs" && missing > 0 && " (" + missing + " missing)"}</button>)}
     </nav>
     {!editor && status.error && <p role="alert">{status.error}</p>}
@@ -114,6 +116,7 @@ export default function FinanceDashboard({ token }) {
       </div>
       <MonthlyTable months={months} month={month} year={year} onSelect={setMonth} />
     </>}
+    {data && view === "Investment" && <Investments entries={investments} edit={edit} years={years} busy={status.busy} />}
     {data && view === "Lot costs" && <>
       <p>Cost per vial includes supplier discounts and inbound shipping. Editing a lot updates all reports that use it, including past sales. New lots start without a cost.</p>
       <input type="search" aria-label="Search lot costs" placeholder="Product, supplier code or lot number" value={search} onChange={e => setSearch(e.target.value)} />
@@ -152,7 +155,8 @@ function FinanceEditor({ editor, status, save, close }) {
   const dialog = useRef(null);
   const { type, id, title, entry } = editor;
   const lot = type === "lot";
-  const [value, setValue] = useState(String((lot ? entry.cost : entry.expenses) ?? ""));
+  const investment = type === "investment";
+  const [value, setValue] = useState(String((lot ? entry.cost : investment ? entry.amount : entry.expenses) ?? ""));
   const [estimated, setEstimated] = useState(Boolean(entry.estimated));
   const [note, setNote] = useState(entry.note || "");
   useEffect(() => {
@@ -161,13 +165,27 @@ function FinanceEditor({ editor, status, save, close }) {
     return () => el.close();
   }, []);
   return <dialog ref={dialog} aria-labelledby="finance-editor-title" onCancel={e => { e.preventDefault(); if (!status.busy) close(); }}>
-    <form onSubmit={e => { e.preventDefault(); save({ type, id, revision: entry.revision ?? 0, value, estimated, note }); }}>
+    <form onSubmit={e => {
+      e.preventDefault();
+      const fields = new FormData(e.currentTarget);
+      save({ type, id, revision: entry.revision ?? 0, value, estimated, note,
+        ...(investment ? { title: fields.get("title"), category: fields.get("category"), date: fields.get("date"),
+          freight: fields.get("freight") || "0", voided: fields.has("voided") } : {}) });
+    }}>
       <h2 id="finance-editor-title">{title}</h2>
-      <p>{lot ? "Include your share of freight and discounts. Changes apply to every sale from this lot." : "Enter the monthly total for packaging, fees, overhead and other costs. Leave out inventory and postage already counted."}</p>
-      <label>{lot ? "Cost per vial ($)" : "Other expenses ($)"}
+      {investment ? <>
+        <label>Purchase name<input name="title" type="text" required maxLength={90} defaultValue={entry.title} /></label>
+        <label>Category<select name="category" defaultValue={entry.category || "Inventory"}>
+          <option>Inventory</option><option>Equipment</option><option>Other</option>
+        </select></label>
+        <label>Payment date (optional)<input type="date" name="date" min="2000-01-01" max="2099-12-31" defaultValue={entry.paid_on || ""} /></label>
+        <label>Shipping included in total ($)<input type="text" inputMode="decimal" name="freight" pattern="[0-9]{1,9}([.][0-9]{1,2})?" defaultValue={entry.freight ?? 0} /></label>
+      </> : <p>{lot ? "Include your share of freight and discounts. Changes apply to every sale from this lot." : "Enter the monthly total for packaging, fees, overhead and other costs. Leave out inventory and postage already counted."}</p>}
+      <label>{lot ? "Cost per vial ($)" : investment ? "Total paid including shipping ($)" : "Other expenses ($)"}
         <input required type="text" inputMode="decimal" pattern={lot ? "[0-9]{1,6}([.][0-9]{1,6})?" : "[0-9]{1,9}([.][0-9]{1,2})?"} value={value} onChange={e => setValue(e.target.value)} /></label>
       {lot && <label className="fin-check"><input type="checkbox" checked={estimated} onChange={e => setEstimated(e.target.checked)} />Estimated cost</label>}
       <label>Notes<textarea rows={3} maxLength={300} value={note} onChange={e => setNote(e.target.value)} /></label>
+      {investment && entry.revision && <label className="fin-check"><input type="checkbox" name="voided" defaultChecked={entry.voided} />Exclude this entry from totals</label>}
       {status.error && <p role="alert">{status.error}</p>}
       <div className="fin-actions">
         <button type="button" disabled={status.busy} onClick={close}>Cancel</button>
@@ -175,4 +193,46 @@ function FinanceEditor({ editor, status, save, close }) {
       </div>
     </form>
   </dialog>;
+}
+
+function Investments({ entries, edit, years, busy }) {
+  const [year, setYear] = useState("");
+  const [month, setMonth] = useState("");
+  const period = month || year;
+  const all = investmentTotals(entries);
+  const selected = investmentTotals(entries, period);
+  const shown = entries.filter(i => !period || i.paid_on?.startsWith(period));
+  function open(entry) {
+    edit({ type: "investment", id: entry?.id ?? crypto.randomUUID(), title: entry ? "Edit investment" : "Add investment", entry: entry ?? {} });
+  }
+  return <>
+    <div className="fin-period">
+      <select aria-label="Investment year" value={year} onChange={e => { setYear(e.target.value); setMonth(""); }}>
+        <option value="">All time</option>
+        {years.map(y => <option key={y}>{y}</option>)}
+      </select>
+      {year && <select aria-label="Investment month" value={month} onChange={e => setMonth(e.target.value)}>
+        <option value="">Full year</option>
+        {labels.map((label,i) => <option key={label} value={year + "-" + String(i + 1).padStart(2,"0")}>{label}</option>)}
+      </select>}
+      <button disabled={busy} onClick={() => open()}>Add investment</button>
+    </div>
+    <div className="fin-kpis">
+      <div><h2>Total invested · all time</h2><strong>{money(all.amount)}</strong></div>
+      <div><h2>{period || "All purchases"}</h2><strong>{period ? money(selected.amount) : selected.count}</strong></div>
+      <div><h2>Inventory</h2><strong>{money(selected.inventory)}</strong></div>
+      <div><h2>Freight included</h2><strong>{money(selected.freight)}</strong></div>
+    </div>
+    <p>Track cash spent on inventory, equipment and other investments here. Shipping is already in the total. These entries are separate from profit, lot costs and stock counts.</p>
+    {all.undated > 0 && <p className="fin-warn">{money(all.undated)} in undated purchases appears only in All time. Edit a purchase to add its payment date.</p>}
+    <div className="fin-lots">
+      {shown.map(i => <article key={i.id}>
+        <div><strong>{i.title}</strong><span>{i.category} · {i.paid_on || "Date unknown"}{i.voided && " · Excluded"}</span></div>
+        <div><strong>{usd.format(i.amount)}</strong><span>{usd.format(i.freight)} freight</span></div>
+        <button disabled={busy} onClick={() => open(i)} aria-label={"Edit " + i.title}>Edit</button>
+        {i.note && <p>{i.note}</p>}
+      </article>)}
+    </div>
+    {!shown.length && <p>No purchases recorded for this period.</p>}
+  </>;
 }

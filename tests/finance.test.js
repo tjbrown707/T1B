@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { financialTotals, yearMonths } from '../src/data/finance.js';
+import { financialTotals, investmentTotals, yearMonths } from '../src/data/finance.js';
 import { financeEntry } from '../netlify/functions/admin-finance.js';
 
 test("annual margins use total collections, including losses and months with expenses only", () => {
@@ -40,4 +40,26 @@ test("lot and expense writes are bounded, attributed and versioned", () => {
   assert.equal(financeEntry(expense,"actor").row.period,"2026-01-01");
   assert.equal(financeEntry({...expense,id:"2026-13"},"actor"),null);
   assert.equal(financeEntry({...expense,revision:-1},"actor"),null);
+});
+
+test("investment counts total paid once, keeps undated purchases and excludes voids", () => {
+  const entries = [
+    { amount: 129.99, freight: 10, paid_on: "2026-11-20", category: "Inventory" },
+    { amount: 400, freight: 0, paid_on: null, category: "Equipment" },
+    { amount: 25, freight: 0, paid_on: "2026-12-15", category: "Inventory" },
+    { amount: 600, freight: 0, paid_on: "2026-11-30", voided: true },
+  ];
+  assert.deepEqual(investmentTotals(entries), { amount:55499, freight:1000, inventory:15499, undated:40000, count:3 });
+  assert.equal(investmentTotals(entries,"2026").amount,15499);
+  assert.equal(investmentTotals(entries,"2026-11").amount,12999);
+  assert.equal(financialTotals([]).net,0);
+});
+
+test("investment validation allows unknown dates and disallows impossible dates and freight", () => {
+  const input = { type:"investment", id:"11111111-1111-4111-8111-111111111111", revision:0, value:"75.05",
+    date:"", title:"New purchase", category:"Inventory", note:"", freight:"5", voided:false };
+  assert.equal(financeEntry(input,"actor").row.paid_on,null);
+  assert.equal(financeEntry({...input,date:"2026-02-29"},"actor"),null);
+  assert.equal(financeEntry({...input,date:"2026-02-28"},"actor").row.paid_on,"2026-02-28");
+  assert.equal(financeEntry({...input,freight:"75.06"},"actor"),null);
 });
