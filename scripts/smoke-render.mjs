@@ -111,7 +111,8 @@ const ROUTES = [
   },
   { path: "/admin/orders", expect: "Change Delivery Method", signedIn: true, exerciseFulfillment: true },
   { path: "/admin/orders", expect: "Edit Amount Received", signedIn: true, exercisePaymentEmail: true },
-  { path: "/admin/orders", expect: "Save Lot Assignment", signedIn: true, exerciseLotAssignment: true },
+  { path: "/admin/orders", expect: "Save Lot Assignment", signedIn: true, exerciseLotAssignment: "suggestion" },
+  { path: "/admin/orders", expect: "Confirm Payment", signedIn: true, exerciseLotAssignment: "override" },
   { path: "/admin/orders", expect: "Newest first", signedIn: true, exerciseOrderApp: true },
   { path: "/admin/inventory", expect: "RECEIVE A NEW LOT", signedIn: true, exerciseInventory: true },
   { path: '/dealer', expect: 'SIGN IN', forbidBody: ['Dealer orders', 'New customer order'] },
@@ -211,12 +212,20 @@ for (const {
   if (exerciseLotAssignment) {
     const oldId = "33333333-3333-4333-8333-333333333333", newId = "44444444-4444-4444-8444-444444444444";
     let order = { id: "22222222-2222-4222-8222-222222222222", order_number: "T1B-LOT-TEST", status: "PAID", payment_status: "PAID", fulfillment_status: "READY_TO_PICK", fulfillment_method: "SHIP", inventory_accounting_mode: "TRACKED", lot_assignment_version: 0, lot_selection_required: true, customer_name: "Test Customer", customer_email: "test@example.com", total: 100, items: [{ id: "glp3rt-10", name: "GLP-3RT", dose: "10 mg", qty: 3 }], allocations: [{ productId: "glp3rt-10", quantity: 3, state: "COMMITTED", lot: { id: newId, lot_number: "NEW-LOT", is_provisional: false } }], lot_choices: [{ productId: "glp3rt-10", quantity: 3, lots: [{ id: oldId, lotNumber: "OLD-LOT", capacity: 10, assigned: 0 }, { id: newId, lotNumber: "NEW-LOT", capacity: 20, assigned: 3 }] }] };
+    const paidOrder = order;
+    if (exerciseLotAssignment === "override") {
+      order = { ...paidOrder, status: "AWAITING PAYMENT", payment_status: "AWAITING_PAYMENT", fulfillment_status: "ON_HOLD", lot_choices: [] };
+    }
     window.fetch = async (url, options = {}) => {
       let payload = {};
       if (String(url).includes("/admin-orders")) {
-        if (options.method === "PATCH") {
+        if (options.method === "PATCH" && JSON.parse(options.body).action === "confirm_payment") {
+          order = paidOrder;
+          payload = { order, packingSlip: { deferred: true, reason: "lots" } };
+        } else if (options.method === "PATCH") {
           lotRequest = JSON.parse(options.body);
           order = { ...order, lot_assignment_version: 1, lots_confirmed_at: new Date().toISOString(), lots_locked_at: new Date().toISOString(), lot_choices: [], packingSlipPrintRecorded: true, lot_selection_required: false, allocations: [{ productId: "glp3rt-10", quantity: 3, state: "COMMITTED", lot: { id: oldId, lot_number: "OLD-LOT", is_provisional: false } }] };
+          if (exerciseLotAssignment === "override") order.allocations = paidOrder.allocations;
           payload = { order, packingSlip: { printed: true, jobId: 123 } };
         } else payload = { orders: [order], total: 1 };
       } else if (String(url).includes("/admin-print")) payload = { packing: { configured: true, available: true } };
@@ -578,21 +587,44 @@ for (const {
     try {
       const tick = () => new Promise(resolve => setTimeout(resolve, 80));
       const button = label => [...window.document.querySelectorAll("button")].find(el => el.textContent === label);
+      const override = exerciseLotAssignment === "override";
+      if (override) {
+        if (button("Save Lot Assignment")) throw new Error("Lot assignment available before payment");
+        button("Confirm Payment").click();
+        await tick();
+        [...window.document.querySelectorAll('.oq-order [role="dialog"] button')].find(el => el.textContent === "Confirm Payment").click();
+        await tick();
+      }
       if (button("Mark Picked")) throw new Error("Picking available before lot assignment");
       if (!button("Print Packing Slip")?.disabled) throw new Error("Printing available before lot assignment");
       const oldInput = window.document.querySelector('input[aria-label="Vials from lot OLD-LOT for glp3rt-10"]');
       const newInput = window.document.querySelector('input[aria-label="Vials from lot NEW-LOT for glp3rt-10"]');
-      if (!oldInput || oldInput.value !== "0" || newInput?.value !== "0") throw new Error("Multiple lots must require explicit quantities");
+      if (oldInput?.value !== "3" || newInput?.value !== "0" || lotRequest) throw new Error("Oldest lot should be suggested without saving");
       if (oldInput.closest("[hidden]")) throw new Error("Required lot selection should be visible immediately");
-      oldInput.closest("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+      if (override) {
+        const edit = async (input, value) => {
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(input, value);
+          input.dispatchEvent(new window.Event("input", { bubbles: true }));
+          await tick();
+        };
+        await edit(oldInput, "0");
+        button("Save Lot Assignment").click();
+        await tick();
+        if (lotRequest || !root.textContent.includes("Assign exactly 3 vials")) throw new Error("Incorrect quantity reached server");
+        button("Use oldest first").click();
+        await tick();
+        if (oldInput.value !== "3" || lotRequest) throw new Error("Oldest-first reset failed");
+        await edit(oldInput, "0");
+        await edit(newInput, "3");
+        button("Payment").click();
+        await tick();
+        button("Details").click();
+        await tick();
+      }
+      button("Save Lot Assignment").click();
       await tick();
-      if (lotRequest || !root.textContent.includes("Assign exactly 3 vials")) throw new Error("Incorrect quantity reached server");
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(oldInput, "3");
-      oldInput.dispatchEvent(new window.Event("input", { bubbles: true }));
-      await tick();
-      oldInput.closest("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
-      await tick();
-      if (lotRequest?.action !== "assign_lots" || lotRequest?.expectedLotAssignmentVersion !== 0 || lotRequest?.assignments.length !== 1 || lotRequest?.assignments[0].quantity !== 3 || lotRequest?.assignments[0].lotId !== "33333333-3333-4333-8333-333333333333") throw new Error("Incorrect lot assignment request");
+      const expectedLot = override ? "44444444-4444-4444-8444-444444444444" : "33333333-3333-4333-8333-333333333333";
+      if (lotRequest?.action !== "assign_lots" || lotRequest?.expectedLotAssignmentVersion !== 0 || lotRequest?.assignments.length !== 1 || lotRequest?.assignments[0].quantity !== 3 || lotRequest?.assignments[0].lotId !== expectedLot) throw new Error("Incorrect lot assignment request");
       if (!button("Mark Picked") || button("Print Packing Slip")?.disabled || !root.textContent.includes("shipment lots saved") || !root.textContent.includes("automatically queued in PrintNode")) throw new Error("Lot selection did not queue printing and unlock picking");
       if (button("Change Lots") || button("Save Lot Assignment")) throw new Error("Lots remained editable after automatic print lock");
     } catch (error) { errors.push(`Lot assignment: ${error.message}`); }

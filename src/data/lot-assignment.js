@@ -7,13 +7,33 @@ export function canAssignOrderLots(order) {
     && Array.isArray(order?.lot_choices) && order.lot_choices.length > 0;
 }
 
-export function initialLotQuantities(products, confirmed = false) {
-  return Object.fromEntries(products.flatMap(product => product.lots.map(lot => [
-    lot.id, confirmed || product.lots.length === 1 ? String(lot.assigned || 0) : "0",
-  ])));
+const arizonaDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Phoenix", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+function usableLot(lot, today) {
+  return !lot.isProvisional && !!lot.lotNumber?.trim() && (!lot.expiresOn || lot.expiresOn >= today);
+}
+
+export function initialLotQuantities(products, confirmed = false, now = new Date()) {
+  const today = arizonaDate.format(now);
+  const quantities = {};
+  for (const product of products) {
+    let remaining = product.quantity;
+    // order_lot_choices returns received_at, created_at, id order. Capacity
+    // includes this order's own stock and excludes other orders' reservations.
+    for (const lot of product.lots) {
+      const available = usableLot(lot, today) ? Math.max(0, lot.capacity) : 0;
+      const quantity = confirmed ? (lot.assigned || 0) : Math.min(remaining, available);
+      quantities[lot.id] = String(quantity);
+      remaining -= quantity;
+    }
+  }
+  return quantities;
 }
 
 export function validateLotQuantities(products, quantities) {
+  const today = arizonaDate.format(new Date());
   const assignments = [];
   for (const product of products) {
     let total = 0;
@@ -24,7 +44,7 @@ export function validateLotQuantities(products, quantities) {
         return { error: "Enter a whole number of vials for each lot." };
       }
       if (quantity > lot.capacity) return { error: `Lot ${lot.lotNumber} has only ${lot.capacity} vials available for this order. Refresh if inventory changed.` };
-      if (quantity > 0 && (lot.isProvisional || (lot.expiresOn && lot.expiresOn < new Intl.DateTimeFormat("en-CA", { timeZone: "America/Phoenix", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())))) {
+      if (quantity > 0 && !usableLot(lot, today)) {
         return { error: `Lot ${lot.lotNumber} needs a valid, unexpired lot record in Inventory before assignment.` };
       }
       total += quantity;

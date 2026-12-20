@@ -5362,8 +5362,8 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
                 {order.payment_status === "PAID" && <button disabled={busy} onClick={() => performOrderAction(order, "allocate_backorder")} style={{ display: "block", marginTop: 10, padding: "10px 16px", cursor: busy ? "wait" : "pointer" }}>Allocate stock</button>}
               </div>
             )}
-            <AdminDetailHeading>{order.lot_selection_required ? "Choose shipment lots" : "Allocated lots"}</AdminDetailHeading>
-            {order.lot_selection_required && <p role="status" style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 15 }}>This order contains a product with multiple lots. {order.backorder_pending ? "Allocate stock after payment, then assign the lots to send." : order.payment_status === "AWAITING_PAYMENT" ? "Confirm payment, then assign the lots to send." : "Assign the lots to send before picking or printing."}</p>}
+            <AdminDetailHeading>{order.lot_selection_required ? "Current inventory allocation" : "Allocated lots"}</AdminDetailHeading>
+            {order.lot_selection_required && !canAssignOrderLots(order) && <p role="status" style={{ color: "#fbbf24", fontSize: 15 }}>{order.backorder_pending ? "Allocate stock after payment to review the suggested lots." : order.payment_status === "AWAITING_PAYMENT" ? "Confirm payment to review the suggested lots." : "Review the shipment lots before picking or printing."}</p>}
             {(order.allocations || []).map((allocation, index) => (
               <div key={`${allocation.productId}-${allocation.lot?.id || index}`} style={{ padding: "4px 0", color: allocation.lot?.is_provisional ? "#fbbf24" : "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
                 {allocation.productId} ×{allocation.quantity} — <strong>{formatLotLabel(allocation.lot)}</strong>
@@ -5374,7 +5374,7 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
               <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>No lot allocation is recorded yet.</div>
             )}
           </div>
-          <OrderLotAssignmentEditor key={`${order.id}:${order.lot_assignment_version}:${order.lots_locked_at || ""}`} order={order} busy={busy} onSave={performOrderAction} />
+          {canAssignOrderLots(order) && <OrderLotAssignmentEditor key={order.lot_assignment_version} order={order} busy={busy} onSave={performOrderAction} />}
         </div>
         <div>
           <AdminDetailHeading>Customer & delivery</AdminDetailHeading>
@@ -5502,11 +5502,12 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
 }
 
 function OrderLotAssignmentEditor({ order, busy, onSave }) {
-  const products = order.lot_choices || [];
+  // Mount only once choices arrive after payment or stock allocation. Keep
+  // edits intact during unrelated renders, including order section changes.
+  const products = order.lot_choices;
   const [editing, setEditing] = useState(false);
   const [quantities, setQuantities] = useState(() => initialLotQuantities(products, !!order.lots_confirmed_at));
   const [error, setError] = useState("");
-  if (!canAssignOrderLots(order)) return null;
   const required = order.lot_selection_required;
   async function save(event) {
     event.preventDefault();
@@ -5519,7 +5520,7 @@ function OrderLotAssignmentEditor({ order, busy, onSave }) {
   return <div style={{ marginTop: 14, padding: 12, border: "1px solid var(--border)", fontFamily: "'Rajdhani', sans-serif" }}>
     <strong style={{ color: required ? "#fbbf24" : "var(--text-primary)" }}>{required ? "Assign shipment lots" : "Shipment lot assignment"}</strong>
     {required || editing ? <form onSubmit={save}>
-      <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>Enter the vials to send from each lot. You can use one lot or split the quantity. Availability includes stock already allocated to this order. Saving queues the packing slip automatically and locks the lots when the document is prepared.</p>
+      <p style={{ color: "var(--text-secondary)", fontSize: 14 }}>{required ? "Quantities start with the oldest available lots. " : ""}Adjust any quantity before saving. Saving queues the packing slip and locks the lots when the slip is prepared.</p>
       {products.map(product => {
         const item = order.items.find(item => item.id === product.productId);
         return <fieldset key={product.productId} disabled={busy} style={{ border: "1px solid var(--border)", padding: 10, margin: "12px 0", minWidth: 0 }}>
@@ -5531,8 +5532,11 @@ function OrderLotAssignmentEditor({ order, busy, onSave }) {
         </fieldset>;
       })}
       {error && <p role="alert" style={{ color: "#ff6b6b" }}>{error}</p>}
-      <button type="submit" disabled={busy} style={adminPrimaryButton(busy)}>{busy ? "Saving…" : "Save Lot Assignment"}</button>
-      {!required && <button type="button" disabled={busy} onClick={() => setEditing(false)} style={{ ...adminSecondaryButton(busy), marginLeft: 8 }}>Cancel</button>}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <button type="submit" disabled={busy} style={adminPrimaryButton(busy)}>{busy ? "Saving…" : "Save Lot Assignment"}</button>
+        <button type="button" disabled={busy} onClick={() => { setQuantities(initialLotQuantities(products)); setError(""); }} style={adminSecondaryButton(busy)}>Use oldest first</button>
+        {!required && <button type="button" disabled={busy} onClick={() => setEditing(false)} style={adminSecondaryButton(busy)}>Cancel</button>}
+      </div>
     </form> : <button type="button" disabled={busy} onClick={() => { setQuantities(initialLotQuantities(products, true)); setError(""); setEditing(true); }} style={{ ...adminSecondaryButton(busy), display: "block", marginTop: 10 }}>Change Lots</button>}
   </div>;
 }
