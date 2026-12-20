@@ -24,7 +24,7 @@ export function shippoConfig() {
   };
 }
 
-export async function shippoRequest(path, { method = "GET", body } = {}) {
+export async function shippoRequest(path, { method = "GET", body, signal } = {}) {
   const { token } = shippoConfig();
   if (!token) throw new ShippoError(503, "Shippo is not configured.", false);
   let response;
@@ -37,7 +37,7 @@ export async function shippoRequest(path, { method = "GET", body } = {}) {
         "SHIPPO-API-VERSION": "2018-02-08",
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(25000),
+      signal: signal ?? AbortSignal.timeout(25000),
     });
   } catch (error) {
     // A failed label-purchase request has an unknown outcome: the carrier may
