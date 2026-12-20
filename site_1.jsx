@@ -1,3 +1,4 @@
+import "./src/order-console.css";
 import { canAssignOrderLots, initialLotQuantities, validateLotQuantities } from "./src/data/lot-assignment.js";
 import { needsOrderCopy } from "./src/data/packing-slip.js";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, lazy, Suspense } from "react";
@@ -676,7 +677,7 @@ style.textContent = `
 
   #root { min-height: 100vh; }
 
-  .order-app { padding-top: calc(88px + env(safe-area-inset-top, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .order-app { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .order-app-content > main, .order-app-content > div { padding-top: 24px !important; }
   .order-app-content button, .order-app-content input, .order-app-content select { min-height: 44px; }
   .order-app-content input, .order-app-content select, .order-app-content textarea { font-size: 16px !important; }
@@ -867,8 +868,6 @@ style.textContent = `
 
   @media (max-width: 900px) {
     .featured-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-    .admin-order-filters { grid-template-columns: 1fr 1fr !important; }
-    .admin-order-row { grid-template-columns: 1fr 1fr !important; }
     .inventory-summary-grid { grid-template-columns: repeat(3, minmax(120px, 1fr)) !important; }
     .inventory-form-grid { grid-template-columns: repeat(2, minmax(180px, 1fr)) !important; }
     .inventory-product-row { grid-template-columns: minmax(200px, 1.4fr) repeat(3, minmax(72px, 0.5fr)) !important; }
@@ -878,8 +877,6 @@ style.textContent = `
   }
 
   @media (max-width: 640px) {
-    .admin-order-filters { grid-template-columns: 1fr !important; }
-    .admin-order-row { grid-template-columns: 1fr !important; }
     .inventory-summary-grid { grid-template-columns: repeat(2, minmax(120px, 1fr)) !important; }
     .inventory-form-grid { grid-template-columns: 1fr !important; }
     .inventory-product-row { grid-template-columns: repeat(3, minmax(70px, 1fr)) !important; }
@@ -4937,11 +4934,12 @@ function AdminOrdersPage() {
     else setSearchQuery(nextSearch);
   }
 
-  function changeStatusFilter(event) {
+  function changeStatusFilter(value) {
+    if (value === statusFilter) return;
     setLoadError("");
     setNotice({ type: "", text: "" });
     setLoading(true);
-    setStatusFilter(event.target.value);
+    setStatusFilter(value);
   }
 
   function refreshOrders() {
@@ -5160,36 +5158,48 @@ function AdminOrdersPage() {
 
   return (
     <>
-    <main style={{ maxWidth: 1280, margin: "0 auto", padding: "120px 24px 80px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: 16, marginBottom: 28 }}>
-        <div>
-          <div style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 11, fontWeight: 700, letterSpacing: "0.2em", color: "var(--red-primary)", marginBottom: 10 }}>STAFF OPERATIONS</div>
-          <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontWeight: 800, fontSize: "clamp(25px, 4vw, 38px)", color: "var(--text-primary)", margin: 0 }}>ORDER MANAGEMENT</h1>
-          <p style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 15, color: "var(--text-dim)", margin: "8px 0 0" }}>
-            {total === null ? `${orders.length} orders loaded` : `${total} matching order${total === 1 ? "" : "s"}`} · newest first
-          </p>
-        </div>
-        <AdminOperationsNav navigate={navigate} active="orders" />
+    <main className="order-console">
+      <div className="oq-title">
+        <h1>Orders</h1>
+        {!loading && !loadError && <span className="oq-count">{total ?? orders.length}{total === null && nextCursor ? "+" : ""}</span>}
+        <span className="oq-sort">Newest first</span>
+        <button type="button" className="oq-refresh" onClick={refreshOrders} disabled={loading}>
+          <OrderIcon name="refresh" />Refresh
+        </button>
       </div>
-
-      <div style={{ position: "sticky", top: 88, zIndex: 20, padding: 16, marginBottom: 20, border: "1px solid var(--border)", background: "rgba(10,10,10,0.97)", boxShadow: "0 10px 30px rgba(0,0,0,0.25)" }}>
-        <form onSubmit={applySearch} style={{ display: "grid", gridTemplateColumns: "minmax(220px, 1fr) minmax(170px, 230px) auto auto", gap: 10 }} className="admin-order-filters">
-          <input
-            type="search"
-            aria-label="Search orders"
-            placeholder="Order #, customer, email, or phone"
-            value={searchInput}
-            onChange={event => setSearchInput(event.target.value)}
-            style={{ ...AUTH_INPUT_STYLE, padding: "11px 14px" }}
-          />
-          <select aria-label="Filter by status" value={statusFilter} onChange={changeStatusFilter} style={{ ...AUTH_INPUT_STYLE, padding: "11px 14px", cursor: "pointer" }}>
+      <form className="oq-toolbar" onSubmit={applySearch} role="search" aria-label="Orders">
+        <div className="oq-search">
+          <input type="search" aria-label="Search orders" placeholder="Search orders" aria-description="Search by order number, name, email or phone" title="Search by order number, name, email or phone"
+            value={searchInput} onChange={event => setSearchInput(event.target.value)} />
+          <button type="submit" aria-label="Search" title="Search"><OrderIcon name="search" size={20} /></button>
+        </div>
+        <div className="oq-quick" role="group" aria-label="Quick status filters">
+          <button type="button" aria-pressed={!statusFilter} onClick={() => changeStatusFilter("")}>All</button>
+          {ORDER_STATUS_OPTIONS.slice(0, 4).map(option => (
+            <button type="button" key={option.value} aria-pressed={option.value === statusFilter}
+              onClick={() => changeStatusFilter(option.value)}>{option.label}</button>
+          ))}
+        </div>
+        <div className="oq-filter" data-filtered={!!statusFilter}>
+          <span className="oq-filter-caption" aria-hidden="true">Status</span>
+          <select aria-label="Filter by status" value={statusFilter} onChange={event => changeStatusFilter(event.target.value)}>
             <option value="">All statuses</option>
             {ORDER_STATUS_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
-          <button type="submit" style={{ padding: "11px 20px", background: "var(--red-primary)", border: "1px solid var(--red-primary)", color: "#fff", fontFamily: "'Orbitron', sans-serif", fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>Search</button>
-          <button type="button" onClick={refreshOrders} disabled={loading} style={{ padding: "11px 18px", background: "transparent", border: "1px solid var(--border)", color: "var(--text-secondary)", fontFamily: "'Orbitron', sans-serif", fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase", cursor: loading ? "not-allowed" : "pointer", opacity: loading ? 0.5 : 1 }}>Refresh</button>
-        </form>
-      </div>
+          <OrderIcon name="down" size={16} />
+        </div>
+      </form>
+      {(searchQuery || statusFilter) && <div className="oq-query">
+        <span>{statusFilter ? formatStatusLabel(statusFilter) : "All statuses"}{searchQuery && <> matching “{searchQuery}”</>}</span>
+        <button type="button" onClick={() => {
+          setLoading(true);
+          setSearchInput("");
+          setSearchQuery("");
+          setStatusFilter("");
+          setLoadError("");
+          setNotice({ type: "", text: "" });
+        }}>Clear filters</button>
+      </div>}
 
       {notice.text && (
         <div role={notice.type === "success" ? "status" : "alert"} style={{ padding: "12px 15px", marginBottom: 16, border: `1px solid ${notice.type === "success" ? "rgba(34,197,94,0.45)" : "rgba(196,30,42,0.55)"}`, background: notice.type === "success" ? "rgba(34,197,94,0.08)" : "rgba(196,30,42,0.08)", color: notice.type === "success" ? "#22c55e" : "#ff6b6b", fontFamily: "'Rajdhani', sans-serif", fontSize: 15, fontWeight: 600 }}>{notice.text}</div>
@@ -5205,220 +5215,15 @@ function AdminOrdersPage() {
       ) : orders.length === 0 && !loadError ? (
         <div style={{ padding: 50, textAlign: "center", border: "1px solid var(--border)", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 17 }}>No orders match these filters.</div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          {orders.map(order => {
-            const statusColors = orderStatusColors(order.status);
-            const fulfillmentAction = nextFulfillmentAction(order);
-            const busy = actionKey.startsWith(`${order.id}:`);
-            const printReady = canPrintFulfillment(order);
-            const localHandoffReady = canCompleteLocalHandoff(order);
-            const pdfReady = printReady && (!isLocalHandoff(order) || needsOrderCopy(order) || localHandoffReady);
-            const packingPrinterStatus = packingPrinterUiStatus(printNodeReadiness?.packing, pdfReady);
-            const packingPrintReady = printReady && !packingPrinterStatus.unavailable;
-            const localEmailMessage = isLocalHandoff(order)
-              ? orderEmailStatusMessage(order.trackingEmail)
-              : "";
-            const localEmailNeedsReview = order.trackingEmail?.status === "NEEDS_REVIEW";
-            return (
-              <article key={order.id} style={{ border: "1px solid var(--border)", background: "rgba(17,17,17,0.55)" }}>
-                <div style={{ display: "grid", gridTemplateColumns: "minmax(170px, 1.15fr) minmax(180px, 1.2fr) minmax(90px, 0.55fr) minmax(190px, 1fr)", gap: 16, alignItems: "center", padding: "16px 18px" }} className="admin-order-row">
-                  <div>
-                    <div style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 14, fontWeight: 800, color: "var(--red-primary)", letterSpacing: "0.04em" }}>{order.order_number}</div>
-                    <div style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 13, color: "var(--text-dim)", marginTop: 4 }}>{formatAdminOrderDate(order.created_at)}</div>
-                    {formatReservationHold(order) && (
-                      <div style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 12, color: order.payment_status === "AWAITING_PAYMENT" ? "#fbbf24" : "var(--text-dim)", marginTop: 3 }}>
-                        {formatReservationHold(order)}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 16, fontWeight: 700, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer_name || "Guest customer"}</div>
-                    <div style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 13, color: "var(--text-dim)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{order.customer_email || "No email"}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 17, fontWeight: 800, color: "var(--text-primary)" }}>${Number(order.total || 0).toFixed(2)}</div>
-                    <span style={{ display: "inline-block", marginTop: 5, padding: "3px 7px", border: `1px solid ${statusColors.border}`, background: statusColors.background, color: statusColors.color, fontFamily: "'Orbitron', sans-serif", fontSize: 8, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase" }}>{formatStatusLabel(order.status)}</span>
-                    {order.backorder_pending && order.payment_status !== "CANCELLED" && <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 14, marginTop: 5 }}>On Backorder · Est. {formatShipDate(order.estimated_ship_date)}</div>}
-                    {order.lot_selection_required && ["AWAITING_PAYMENT", "PAID"].includes(order.payment_status) && <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 14, marginTop: 5 }}>Lot assignment needed</div>}
-                  </div>
-                  <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
-                    {canConfirmPayment(order) && (
-                      <OrderPaymentConfirmation
-                        order={order}
-                        busy={busy}
-                        confirming={actionKey === `${order.id}:confirm_payment`}
-                        onConfirm={performOrderAction}
-                      />
-                    )}
-                    {canReopenCancelledOrder(order) && (
-                      <OrderReopenConfirmation
-                        order={order}
-                        busy={busy}
-                        reopening={actionKey === `${order.id}:reopen_cancelled`}
-                        onConfirm={performOrderAction}
-                      />
-                    )}
-                    {fulfillmentAction && (
-                      <button type="button" disabled={busy} onClick={() => performOrderAction(order, fulfillmentAction.action)} style={adminPrimaryButton(busy)}>
-                        {actionKey === `${order.id}:${fulfillmentAction.action}` ? "Saving…" : fulfillmentAction.label}
-                      </button>
-                    )}
-                    {!canConfirmPayment(order) && !canReopenCancelledOrder(order) && !fulfillmentAction && (
-                      <div style={{ fontFamily: "'Rajdhani', sans-serif", color: "var(--text-dim)", fontSize: 13 }}>
-                        {formatWorkflowStatus(order)}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <details open={order.lot_selection_required && order.payment_status === "PAID" ? true : undefined} style={{ borderTop: "1px solid var(--border)" }}>
-                  <summary style={{ padding: "10px 18px", cursor: "pointer", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14, fontWeight: 600 }}>View fulfillment details</summary>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 22, padding: "8px 18px 20px" }}>
-                    <div>
-                      <AdminDetailHeading>Items</AdminDetailHeading>
-                      {Array.isArray(order.items) && order.items.length > 0 ? order.items.map((item, index) => (
-                        <div key={`${item.id || item.name}-${index}`} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "5px 0", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
-                          <span>{item.name} {item.dose} ×{item.qty}</span>
-                          <span style={{ color: "var(--text-primary)", whiteSpace: "nowrap" }}>${Number(item.lineTotal || 0).toFixed(2)}</span>
-                        </div>
-                      )) : <div style={{ whiteSpace: "pre-wrap", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>{order.items_text || "No item detail"}</div>}
-                      <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
-                        {order.backorder_pending && (
-                          <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", marginBottom: 12 }}>
-                            <strong>On Backorder</strong> — estimated ship date: {formatShipDate(order.estimated_ship_date)}. The whole order is waiting for stock.
-                            {order.payment_status === "PAID" && <button disabled={busy} onClick={() => performOrderAction(order, "allocate_backorder")} style={{ display: "block", marginTop: 10, padding: "10px 16px", cursor: busy ? "wait" : "pointer" }}>Allocate stock</button>}
-                          </div>
-                        )}
-                        <AdminDetailHeading>{order.lot_selection_required ? "Choose shipment lots" : "Allocated lots"}</AdminDetailHeading>
-                        {order.lot_selection_required && <p role="status" style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 15 }}>This order contains a product with multiple lots. {order.backorder_pending ? "Allocate stock after payment, then assign the lots to send." : order.payment_status === "AWAITING_PAYMENT" ? "Confirm payment, then assign the lots to send." : "Assign the lots to send before picking or printing."}</p>}
-                        {(order.allocations || []).map((allocation, index) => (
-                          <div key={`${allocation.productId}-${allocation.lot?.id || index}`} style={{ padding: "4px 0", color: allocation.lot?.is_provisional ? "#fbbf24" : "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
-                            {allocation.productId} ×{allocation.quantity} — <strong>{formatLotLabel(allocation.lot)}</strong>
-                            {allocation.lot?.storage_location ? ` · ${allocation.lot.storage_location}` : ""}
-                          </div>
-                        ))}
-                        {(order.allocations || []).length === 0 && (
-                          <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>No lot allocation is recorded yet.</div>
-                        )}
-                      </div>
-                      <OrderLotAssignmentEditor key={`${order.id}:${order.lot_assignment_version}:${order.lots_locked_at || ""}`} order={order} busy={busy} onSave={performOrderAction} />
-                    </div>
-                    <div>
-                      <AdminDetailHeading>Customer & delivery</AdminDetailHeading>
-                      <AdminDetailLine label="Email" value={order.customer_email} />
-                      <AdminDetailLine label="Phone" value={order.customer_phone} />
-                      <AdminDetailLine label="Address" value={[order.ship_address, order.ship_city, order.ship_state, order.ship_zip].filter(Boolean).join(", ")} />
-                      <AdminDetailLine label="Fulfillment" value={isLocalHandoff(order) ? "Local handoff" : "Ship to customer"} />
-                      <OrderFulfillmentMethodEditor order={order} busy={busy} onSave={performOrderAction} />
-                      <AdminDetailLine label="Inventory accounting" value={isPrecountedOrder(order) ? "Already accounted — no deduction" : "Tracked automatically"} />
-                      {formatReservationHold(order) && <AdminDetailLine label="Inventory hold" value={formatReservationHold(order)} />}
-                    </div>
-                    <div>
-                      <AdminDetailHeading>Payment & totals</AdminDetailHeading>
-                      {order.dealer_sale && <DealerOrderBreakdown sale={order.dealer_sale} />}
-                      {(order.paymentEmails || []).map(email => (
-                        <AdminDetailLine key={email.id} label={`Staff email · $${Number(email.payment_amount_received).toFixed(2)}`}
-                          value={email.status === "SENT" ? "Sent to sales@tierone.bio" : email.status === "NEEDS_REVIEW" ? "Needs attention — check email configuration and function logs" : "Queued for automatic retry"} />
-                      ))}
-                      <AdminDetailLine label="Requested method" value={order.payment_method} />
-                      {order.payment_received_via && <AdminDetailLine label="Received via" value={order.payment_received_via} />}
-                      {order.payment_amount_received !== null && order.payment_amount_received !== undefined && (
-                        <>
-                          <AdminDetailLine label="Amount received" value={`$${Number(order.payment_amount_received).toFixed(2)}`} strong />
-                          <AdminDetailLine label="Payment difference" value={formatPaymentDifference(order)} />
-                        </>
-                      )}
-                      <AdminDetailLine label="Subtotal" value={`$${Number(order.subtotal || 0).toFixed(2)}`} />
-                      {Number(order.discount_amount || 0) > 0 && <AdminDetailLine label={`Discount${order.discount_code ? ` (${order.discount_code})` : ""}`} value={`−$${Number(order.discount_amount).toFixed(2)}`} />}
-                      <AdminDetailLine label="Shipping" value={Number(order.shipping || 0) === 0 ? "Free" : `$${Number(order.shipping).toFixed(2)}`} />
-                      <AdminDetailLine label="Total" value={`$${Number(order.total || 0).toFixed(2)}`} strong />
-                      {order.payment_status === "PAID" && (
-                        <div style={{ marginTop: 12 }}>
-                          <OrderPaymentAmountEditor
-                            order={order}
-                            busy={busy}
-                            correcting={actionKey === `${order.id}:update_payment_amount`}
-                            onSave={performOrderAction}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {order.payment_status === "PAID" && !isLocalHandoff(order) && (
-                    <OrderShippingControls
-                      order={order}
-                      session={session}
-                      onShipment={updateOrderShipment}
-                      setNotice={setNotice}
-                    />
-                  )}
-                  {order.payment_status === "PAID" && isLocalHandoff(order) && (
-                    <div style={{ margin: "0 18px 18px", padding: 14, border: "1px solid rgba(34,197,94,0.4)", background: "rgba(34,197,94,0.07)", color: "#22c55e", fontFamily: "'Rajdhani', sans-serif", fontSize: 15 }}>
-                      <div>{needsOrderCopy(order) ? "Local handoff — this order-copy slip does not send a ready-for-pickup email or unlock handoff. After payment and stock allocation, print the updated fulfillment slip." : localHandoffReady ? "Local handoff — the PrintNode packing-slip job and customer email are recorded. You can now mark the order handed off." : "Local handoff — use Print Packing Slip below first. That PrintNode job queues the customer email and unlocks Mark Handed Off; Preview PDF is unavailable until then."} Carrier postage stays disabled. The free 4×6 label below is only for identifying pickup orders.</div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
-                        <button type="button" disabled={busy} onClick={() => openLocalHandoffLabel(order)} style={adminSecondaryButton(busy)}>
-                          {actionKey === `${order.id}:pickup-label-pdf` ? "Opening…" : "Open 4×6 Label"}
-                        </button>
-                        <button type="button" disabled={busy} onClick={() => printLocalHandoffLabel(order)} style={adminSecondaryButton(busy)}>
-                          {actionKey === `${order.id}:pickup-label-print` ? "Printing…" : "Print 4×6 Label"}
-                        </button>
-                      </div>
-                      {localEmailMessage && (
-                        <div role={localEmailNeedsReview ? "alert" : "status"} style={{ marginTop: 9, color: localEmailNeedsReview ? "#ff6b6b" : "var(--text-secondary)", fontSize: 14 }}>
-                          {localEmailMessage}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14, margin: "0 18px 18px", paddingTop: 16, borderTop: "1px solid var(--border)" }}>
-                    <div>
-                      <AdminDetailHeading>Fulfillment documents</AdminDetailHeading>
-                      <div style={{ color: "var(--text-dim)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
-                        {needsOrderCopy(order) ? (order.orderCopyPrintRecorded ? "Order-copy packing slip queued in PrintNode. You can print another copy below." : "Packing slips print automatically after payment and shipment lots are ready. You can print an unpaid order copy manually if needed.") : isPrecountedOrder(order) && (order.allocations || []).length === 0
-                          ? isLocalHandoff(order) && printReady
-                            ? localHandoffReady
-                              ? "Pre-counted cutoff order — the PrintNode packing-slip job is recorded. Preview PDF is now available for reference."
-                              : "Pre-counted cutoff order — Print Packing Slip uses the original order items without a new lot allocation or stock deduction, then queues the customer email."
-                            : "Pre-counted cutoff order — no new inventory allocation or deduction was created."
-                          : printReady
-                            ? isLocalHandoff(order)
-                              ? localHandoffReady ? "The PrintNode packing-slip job is recorded. Preview PDF is now available for reference." : "Use Print Packing Slip first; Preview PDF and Mark Handed Off unlock after PrintNode records the job and queues the email."
-                              : "The branded packing slip is ready."
-                            : order.lot_selection_required
-                              ? "Assign shipment lots above before printing."
-                            : orderHasProvisionalLots(order)
-                              ? "Replace provisional lot IDs in Inventory before printing."
-                              : "Confirm payment before printing."}
-                      </div>
-                      {printReady && (
-                        <div
-                          role={packingPrinterStatus.unavailable ? "alert" : "status"}
-                          style={{ color: packingPrinterStatus.color, fontFamily: "'Rajdhani', sans-serif", fontSize: 14, marginTop: 5 }}
-                        >
-                          {packingPrinterStatus.text}
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                      <button type="button" disabled={busy || !pdfReady} onClick={() => openFulfillmentPdf(order)} style={adminSecondaryButton(busy || !pdfReady)}>
-                        {actionKey === `${order.id}:pdf` ? "Opening…" : isLocalHandoff(order) ? "Preview PDF" : "Open PDF"}
-                      </button>
-                      <button type="button" disabled={busy || !packingPrintReady} onClick={() => printFulfillment(order)} style={adminSecondaryButton(busy || !packingPrintReady)}>
-                        {actionKey === `${order.id}:print` ? "Printing…" : "Print Packing Slip"}
-                      </button>
-                      {canCancelUnpaidOrder(order) && (
-                        <button type="button" disabled={busy} onClick={() => {
-                          if (window.confirm(`Cancel ${order.order_number} and release its reserved inventory?`)) {
-                            performOrderAction(order, "cancel_unpaid");
-                          }
-                        }} style={adminDangerButton(busy)}>Cancel Unpaid</button>
-                      )}
-                    </div>
-                  </div>
-                </details>
-              </article>
-            );
-          })}
+        <div className="oq-list">
+          <div className="oq-columns" aria-hidden="true">
+            <span>Customer</span><span>Order</span><span>Delivery</span><span>Status</span><span>Total</span><span>Next step</span>
+          </div>
+          {orders.map(order => <OrderQueueRow key={order.id} order={order} session={session} actionKey={actionKey}
+            printNodeReadiness={printNodeReadiness} performOrderAction={performOrderAction}
+            openFulfillmentPdf={openFulfillmentPdf} printFulfillment={printFulfillment}
+            openLocalHandoffLabel={openLocalHandoffLabel} printLocalHandoffLabel={printLocalHandoffLabel}
+            updateOrderShipment={updateOrderShipment} setNotice={setNotice} />)}
         </div>
       )}
 
@@ -5435,6 +5240,265 @@ function AdminOrdersPage() {
     </main>
     </>
   );
+}
+
+function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performOrderAction, openFulfillmentPdf,
+  printFulfillment, openLocalHandoffLabel, printLocalHandoffLabel, updateOrderShipment, setNotice }) {
+  const [manualExpansion, setExpanded] = useState(null);
+  const expanded = manualExpansion ?? (order.lot_selection_required === true && order.payment_status === "PAID");
+  const [section, setSection] = useState("Details");
+  const detailsId = "details-" + order.id;
+  const toggleRef = useRef(null);
+  const statusColors = orderStatusColors(order.status);
+  const fulfillmentAction = nextFulfillmentAction(order);
+  const busy = actionKey.startsWith(`${order.id}:`);
+  const printReady = canPrintFulfillment(order);
+  const localHandoffReady = canCompleteLocalHandoff(order);
+  const pdfReady = printReady && (!isLocalHandoff(order) || needsOrderCopy(order) || localHandoffReady);
+  const packingPrinterStatus = packingPrinterUiStatus(printNodeReadiness?.packing, pdfReady);
+  const packingPrintReady = printReady && !packingPrinterStatus.unavailable;
+  const localEmailMessage = isLocalHandoff(order)
+    ? orderEmailStatusMessage(order.trackingEmail)
+    : "";
+  const localEmailNeedsReview = order.trackingEmail?.status === "NEEDS_REVIEW";
+  const hold = formatReservationHold(order);
+  const needsLots = order.lot_selection_required && ["AWAITING_PAYMENT", "PAID"].includes(order.payment_status);
+  const backorder = order.backorder_pending && order.payment_status !== "CANCELLED";
+  const name = order.customer_name || "Guest customer";
+  const view = next => {
+    setSection(next);
+    setExpanded(true);
+    // Make the newly opened section visible even for the last card on screen.
+    window.requestAnimationFrame(() => {
+      const summary = toggleRef.current;
+      if (summary && summary.getBoundingClientRect().bottom > window.innerHeight - 240) {
+        summary.scrollIntoView?.({ block: "start" });
+      }
+    });
+  };
+  const close = () => {
+    setExpanded(false);
+    toggleRef.current?.focus({ preventScroll: true });
+    toggleRef.current?.scrollIntoView?.({ block: "nearest" });
+  };
+  return <article className="oq-order" aria-label={order.order_number}>
+    <div className="oq-row">
+      <button type="button" className="oq-summary" ref={toggleRef} aria-describedby={detailsId + "-status"} aria-expanded={expanded} aria-controls={detailsId}
+        onClick={() => expanded ? close() : view(section)}>
+        <span className="oq-customer">
+          <strong>{name}</strong>
+          <small>{order.customer_email || "No email"}</small>
+        </span>
+        <span className="oq-id">
+          <span>{order.order_number}</span>
+          <small>{order.created_at && formatAdminOrderDate(order.created_at)}</small>
+        </span>
+        <span className="oq-method">
+          <OrderIcon name={isLocalHandoff(order) ? "pickup" : "ship"} size={16} />
+          {isLocalHandoff(order) ? "Local handoff" : "Shipping"}
+        </span>
+        <strong className="oq-amount">${Number(order.total || 0).toFixed(2)}</strong>
+        <span className="oq-chevron"><OrderIcon name="down" /></span>
+      </button>
+      <span className="oq-state" id={detailsId + "-status"} style={{ background: statusColors.background, color: statusColors.color }}>
+        {formatStatusLabel(order.status)}
+      </span>
+      <div className="oq-next">
+        {canConfirmPayment(order) && (
+          <OrderPaymentConfirmation
+            order={order}
+            busy={busy}
+            confirming={actionKey === `${order.id}:confirm_payment`}
+            onConfirm={performOrderAction}
+          />
+        )}
+        {canReopenCancelledOrder(order) && (
+          <OrderReopenConfirmation
+            order={order}
+            busy={busy}
+            reopening={actionKey === `${order.id}:reopen_cancelled`}
+            onConfirm={performOrderAction}
+          />
+        )}
+        {fulfillmentAction && (
+          <button type="button" disabled={busy} onClick={() => performOrderAction(order, fulfillmentAction.action)} style={adminPrimaryButton(busy)}>
+            {actionKey === `${order.id}:${fulfillmentAction.action}` ? "Saving…" : fulfillmentAction.label}
+          </button>
+        )}
+        {!canConfirmPayment(order) && !canReopenCancelledOrder(order) && !fulfillmentAction && (
+          <button type="button" aria-controls={detailsId} onClick={() => view(needsLots || backorder ? "Details" : "Fulfillment")}>
+            {backorder ? "Review stock" : needsLots ? "Assign lots" : isLocalHandoff(order) ? "Handoff" :
+              order.fulfillment_status === "PACKED" ? "Shipping label" : "Fulfillment"}
+          </button>
+        )}
+      </div>
+      {(hold || backorder || needsLots) && <div className="oq-flags">
+        {hold && <span>{hold}</span>}
+        {backorder && <span>On backorder · Est. {formatShipDate(order.estimated_ship_date)}</span>}
+        {needsLots && <span>Lot assignment needed</span>}
+      </div>}
+    </div>
+
+    {/* Keep editors mounted so switching sections preserves unfinished entries. */}
+    <div className="oq-detail" id={detailsId} hidden={!expanded}>
+      <div className="oq-sections" role="group" aria-label="Order sections">
+        {["Details", "Payment", "Fulfillment"].map(label => (
+          <button key={label} type="button" aria-pressed={section === label} onClick={() => setSection(label)}>{label}</button>
+        ))}
+      </div>
+      <div className="oq-panel oq-overview" hidden={section !== "Details"}>
+        <div>
+          <AdminDetailHeading>Items</AdminDetailHeading>
+          {Array.isArray(order.items) && order.items.length > 0 ? order.items.map((item, index) => (
+            <div key={`${item.id || item.name}-${index}`} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "5px 0", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
+              <span>{item.name} {item.dose} ×{item.qty}</span>
+              <span style={{ color: "var(--text-primary)", whiteSpace: "nowrap" }}>${Number(item.lineTotal || 0).toFixed(2)}</span>
+            </div>
+          )) : <div style={{ whiteSpace: "pre-wrap", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>{order.items_text || "No item detail"}</div>}
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            {order.backorder_pending && (
+              <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", marginBottom: 12 }}>
+                <strong>On Backorder</strong> — estimated ship date: {formatShipDate(order.estimated_ship_date)}. The whole order is waiting for stock.
+                {order.payment_status === "PAID" && <button disabled={busy} onClick={() => performOrderAction(order, "allocate_backorder")} style={{ display: "block", marginTop: 10, padding: "10px 16px", cursor: busy ? "wait" : "pointer" }}>Allocate stock</button>}
+              </div>
+            )}
+            <AdminDetailHeading>{order.lot_selection_required ? "Choose shipment lots" : "Allocated lots"}</AdminDetailHeading>
+            {order.lot_selection_required && <p role="status" style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 15 }}>This order contains a product with multiple lots. {order.backorder_pending ? "Allocate stock after payment, then assign the lots to send." : order.payment_status === "AWAITING_PAYMENT" ? "Confirm payment, then assign the lots to send." : "Assign the lots to send before picking or printing."}</p>}
+            {(order.allocations || []).map((allocation, index) => (
+              <div key={`${allocation.productId}-${allocation.lot?.id || index}`} style={{ padding: "4px 0", color: allocation.lot?.is_provisional ? "#fbbf24" : "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
+                {allocation.productId} ×{allocation.quantity} — <strong>{formatLotLabel(allocation.lot)}</strong>
+                {allocation.lot?.storage_location ? ` · ${allocation.lot.storage_location}` : ""}
+              </div>
+            ))}
+            {(order.allocations || []).length === 0 && (
+              <div style={{ color: "#fbbf24", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>No lot allocation is recorded yet.</div>
+            )}
+          </div>
+          <OrderLotAssignmentEditor key={`${order.id}:${order.lot_assignment_version}:${order.lots_locked_at || ""}`} order={order} busy={busy} onSave={performOrderAction} />
+        </div>
+        <div>
+          <AdminDetailHeading>Customer & delivery</AdminDetailHeading>
+          <AdminDetailLine label="Name" value={name} />
+          <AdminDetailLine label="Email" value={order.customer_email} />
+          <AdminDetailLine label="Phone" value={order.customer_phone} />
+          <AdminDetailLine label="Address" value={[order.ship_address, order.ship_city, order.ship_state, order.ship_zip].filter(Boolean).join(", ")} />
+          <AdminDetailLine label="Fulfillment" value={isLocalHandoff(order) ? "Local handoff" : "Ship to customer"} />
+          <OrderFulfillmentMethodEditor order={order} busy={busy} onSave={performOrderAction} />
+          <AdminDetailLine label="Inventory accounting" value={isPrecountedOrder(order) ? "Already accounted — no deduction" : "Tracked automatically"} />
+          {formatReservationHold(order) && <AdminDetailLine label="Inventory hold" value={formatReservationHold(order)} />}
+        </div>
+      </div>
+      <div className="oq-panel oq-payment" hidden={section !== "Payment"}>
+        <div>
+          <AdminDetailHeading>Payment & totals</AdminDetailHeading>
+          {order.dealer_sale && <DealerOrderBreakdown sale={order.dealer_sale} />}
+          {(order.paymentEmails || []).map(email => (
+            <AdminDetailLine key={email.id} label={`Staff email · $${Number(email.payment_amount_received).toFixed(2)}`}
+              value={email.status === "SENT" ? "Sent to sales@tierone.bio" : email.status === "NEEDS_REVIEW" ? "Needs attention — check email configuration and function logs" : "Queued for automatic retry"} />
+          ))}
+          <AdminDetailLine label="Requested method" value={order.payment_method} />
+          {order.payment_received_via && <AdminDetailLine label="Received via" value={order.payment_received_via} />}
+          {order.payment_amount_received !== null && order.payment_amount_received !== undefined && (
+            <>
+              <AdminDetailLine label="Amount received" value={`$${Number(order.payment_amount_received).toFixed(2)}`} strong />
+              <AdminDetailLine label="Payment difference" value={formatPaymentDifference(order)} />
+            </>
+          )}
+          <AdminDetailLine label="Subtotal" value={`$${Number(order.subtotal || 0).toFixed(2)}`} />
+          {Number(order.discount_amount || 0) > 0 && <AdminDetailLine label={`Discount${order.discount_code ? ` (${order.discount_code})` : ""}`} value={`−$${Number(order.discount_amount).toFixed(2)}`} />}
+          <AdminDetailLine label="Shipping" value={Number(order.shipping || 0) === 0 ? "Free" : `$${Number(order.shipping).toFixed(2)}`} />
+          <AdminDetailLine label="Total" value={`$${Number(order.total || 0).toFixed(2)}`} strong />
+          {order.payment_status === "PAID" && (
+            <div style={{ marginTop: 12 }}>
+              <OrderPaymentAmountEditor
+                order={order}
+                busy={busy}
+                correcting={actionKey === `${order.id}:update_payment_amount`}
+                onSave={performOrderAction}
+              />
+            </div>
+          )}
+        </div>
+        {canCancelUnpaidOrder(order) && (
+          <button type="button" disabled={busy} onClick={() => {
+            if (window.confirm(`Cancel ${order.order_number} and release its reserved inventory?`)) {
+              performOrderAction(order, "cancel_unpaid");
+            }
+          }} style={adminDangerButton(busy)}>Cancel Unpaid</button>
+        )}
+      </div>
+      <div className="oq-panel oq-fulfillment" hidden={section !== "Fulfillment"}>
+        {order.payment_status === "PAID" && !isLocalHandoff(order) && (
+          <OrderShippingControls
+            order={order}
+            session={session}
+            onShipment={updateOrderShipment}
+            setNotice={setNotice}
+          />
+        )}
+        {order.payment_status === "PAID" && isLocalHandoff(order) && (
+          <div style={{ margin: "0 18px 18px", padding: 14, border: "1px solid rgba(34,197,94,0.4)", background: "rgba(34,197,94,0.07)", color: "#22c55e", fontFamily: "'Rajdhani', sans-serif", fontSize: 15 }}>
+            <div>{needsOrderCopy(order) ? "Local handoff — this order-copy slip does not send a ready-for-pickup email or unlock handoff. After payment and stock allocation, print the updated fulfillment slip." : localHandoffReady ? "Local handoff — the PrintNode packing-slip job and customer email are recorded. You can now mark the order handed off." : "Local handoff — use Print Packing Slip below first. That PrintNode job queues the customer email and unlocks Mark Handed Off; Preview PDF is unavailable until then."} Carrier postage stays disabled. The free 4×6 label below is only for identifying pickup orders.</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+              <button type="button" disabled={busy} onClick={() => openLocalHandoffLabel(order)} style={adminSecondaryButton(busy)}>
+                {actionKey === `${order.id}:pickup-label-pdf` ? "Opening…" : "Open 4×6 Label"}
+              </button>
+              <button type="button" disabled={busy} onClick={() => printLocalHandoffLabel(order)} style={adminSecondaryButton(busy)}>
+                {actionKey === `${order.id}:pickup-label-print` ? "Printing…" : "Print 4×6 Label"}
+              </button>
+            </div>
+            {localEmailMessage && (
+              <div role={localEmailNeedsReview ? "alert" : "status"} style={{ marginTop: 9, color: localEmailNeedsReview ? "#ff6b6b" : "var(--text-secondary)", fontSize: 14 }}>
+                {localEmailMessage}
+              </div>
+            )}
+          </div>
+        )}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 14, margin: "0 18px 18px", paddingTop: 16, borderTop: "1px solid var(--border)" }}>
+          <div>
+            <AdminDetailHeading>Fulfillment documents</AdminDetailHeading>
+            <div style={{ color: "var(--text-dim)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
+              {needsOrderCopy(order) ? (order.orderCopyPrintRecorded ? "Order-copy packing slip queued in PrintNode. You can print another copy below." : "Packing slips print automatically after payment and shipment lots are ready. You can print an unpaid order copy manually if needed.") : isPrecountedOrder(order) && (order.allocations || []).length === 0
+                ? isLocalHandoff(order) && printReady
+                  ? localHandoffReady
+                    ? "Pre-counted cutoff order — the PrintNode packing-slip job is recorded. Preview PDF is now available for reference."
+                    : "Pre-counted cutoff order — Print Packing Slip uses the original order items without a new lot allocation or stock deduction, then queues the customer email."
+                  : "Pre-counted cutoff order — no new inventory allocation or deduction was created."
+                : printReady
+                  ? isLocalHandoff(order)
+                    ? localHandoffReady ? "The PrintNode packing-slip job is recorded. Preview PDF is now available for reference." : "Use Print Packing Slip first; Preview PDF and Mark Handed Off unlock after PrintNode records the job and queues the email."
+                    : "The branded packing slip is ready."
+                  : order.lot_selection_required
+                    ? "Assign shipment lots in Details before printing."
+                  : orderHasProvisionalLots(order)
+                    ? "Replace provisional lot IDs in Inventory before printing."
+                    : "Confirm payment before printing."}
+            </div>
+            {printReady && (
+              <div
+                role={packingPrinterStatus.unavailable ? "alert" : "status"}
+                style={{ color: packingPrinterStatus.color, fontFamily: "'Rajdhani', sans-serif", fontSize: 14, marginTop: 5 }}
+              >
+                {packingPrinterStatus.text}
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button type="button" disabled={busy || !pdfReady} onClick={() => openFulfillmentPdf(order)} style={adminSecondaryButton(busy || !pdfReady)}>
+              {actionKey === `${order.id}:pdf` ? "Opening…" : isLocalHandoff(order) ? "Preview PDF" : "Open PDF"}
+            </button>
+            <button type="button" disabled={busy || !packingPrintReady} onClick={() => printFulfillment(order)} style={adminSecondaryButton(busy || !packingPrintReady)}>
+              {actionKey === `${order.id}:print` ? "Printing…" : "Print Packing Slip"}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className="oq-foot">
+        <span>{formatWorkflowStatus(order)}</span>
+        <button type="button" onClick={close}>Close order</button>
+      </div>
+    </div>
+  </article>;
 }
 
 function OrderLotAssignmentEditor({ order, busy, onSave }) {
@@ -5800,7 +5864,6 @@ function AdminInventoryPage() {
           <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontWeight: 800, fontSize: "clamp(25px, 4vw, 38px)", color: "var(--text-primary)", margin: 0 }}>INVENTORY MANAGEMENT</h1>
           <p style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 15, color: "var(--text-dim)", margin: "8px 0 0" }}>Lot-level stock, reservations, and permanent movement history</p>
         </div>
-        <AdminOperationsNav navigate={navigate} active="inventory" />
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(130px, 1fr))", gap: 10, marginBottom: 18 }} className="inventory-summary-grid">
@@ -5997,22 +6060,32 @@ function signedNumber(value) {
   return number > 0 ? `+${number}` : String(number);
 }
 
-function AdminOperationsNav({ navigate, active }) {
-  const items = [
-    { id: "orders", label: "Orders", path: "/admin/orders" },
-    { id: "inventory", label: "Inventory", path: "/admin/inventory" },
-    { id: "dealers", label: "Dealers", path: "/admin/dealers" },
-    { id: "account", label: "My Account", path: "/account" },
-  ];
-  return (
-    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-      {items.map(item => (
-        <button key={item.id} type="button" onClick={() => navigate(item.path)} style={{ padding: "10px 16px", background: active === item.id ? "rgba(196,30,42,0.12)" : "transparent", border: `1px solid ${active === item.id ? "var(--red-primary)" : "var(--border)"}`, color: active === item.id ? "var(--red-primary)" : "var(--text-secondary)", fontFamily: "'Orbitron', sans-serif", fontWeight: 700, fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", cursor: "pointer" }}>
-          {item.label}
-        </button>
-      ))}
-    </div>
-  );
+function OrderIcon({ name, size = 18 }) {
+  const paths = {
+    orders: "M5 5h14v16H5z M9 3h6v4H9z M9 12h6m-6 4h4",
+    inventory: "M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10 M7.5 4.5l9 5",
+    dealers: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4a3.5 3.5 0 0 1 0 7m1 3a5 5 0 0 1 5 5v2",
+    account: "M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0",
+    search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
+    refresh: "M20 11a8 8 0 1 0-2 6 M20 4v7h-7",
+    down: "M6 9l6 6 6-6",
+    ship: "M4 17H2V5h12v12H8m6-9h4l4 5v4h-2m-6 0h2 M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+    pickup: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0 M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  };
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
+}
+
+function AdminOperationsNav() {
+  const { pathname } = useLocation();
+  return <nav className="ops-nav" aria-label="Staff operations">
+    {["Orders", "Inventory", "Dealers"].map(label => {
+      const id = label.toLowerCase();
+      const path = "/admin/" + id;
+      return <Link key={id} to={path} aria-current={pathname.replace(/\/$/, "") === path ? "page" : undefined}>
+        <OrderIcon name={id} />{label}
+      </Link>;
+    })}
+  </nav>;
 }
 
 function orderEmailNotice(notification) {
@@ -6154,7 +6227,7 @@ function OrderShippingControls({ order, session, onShipment, setNotice }) {
   }
 
   return (
-    <div style={{ margin: "0 18px 18px", padding: 16, border: "1px solid var(--border)", background: "rgba(255,255,255,0.02)" }}>
+    <div className="oq-shipping">
       <AdminDetailHeading>Shipping label</AdminDetailHeading>
       {trackingEmailMessage && (
         <div
@@ -6248,12 +6321,12 @@ function formatOrderActionError(action, message) {
 }
 
 function AdminDetailHeading({ children }) {
-  return <div style={{ marginBottom: 7, color: "var(--text-primary)", fontFamily: "'Orbitron', sans-serif", fontSize: 10, fontWeight: 700, letterSpacing: "0.12em", textTransform: "uppercase" }}>{children}</div>;
+  return <h3 className="oq-heading">{children}</h3>;
 }
 
 function AdminDetailLine({ label, value, strong = false }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 14, padding: "4px 0", color: "var(--text-secondary)", fontFamily: "'Rajdhani', sans-serif", fontSize: 14 }}>
+    <div className="oq-line">
       <span style={{ color: "var(--text-dim)" }}>{label}</span>
       <span style={{ color: strong ? "var(--text-primary)" : "var(--text-secondary)", fontWeight: strong ? 700 : 500, textAlign: "right" }}>{value || "—"}</span>
     </div>
@@ -6587,7 +6660,7 @@ function AdminDealersPage() {
   if (loading || !isLoggedIn) return null;
   if (!staff) return <div style={{ padding: '120px 24px' }}>This account does not have staff access.</div>;
   return <div style={{ maxWidth: 1100, margin: '0 auto', padding: '120px 24px 80px', fontFamily: "'Rajdhani', sans-serif", color: 'var(--text-primary)', fontSize: 17 }}>
-    <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 26 }}>Dealers</h1><AdminOperationsNav navigate={navigate} active="dealers" />
+    <h1 style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 26 }}>Dealers</h1>
     <p>Set each dealer’s discount and track the amount they pay Tier One. Confirm their dealer payment and complete pickup/shipping in Orders.</p>
     {notice && <p role="status" style={{ color: '#fbbf24' }}>{notice}</p>}
     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 24 }}>{dealers.map(dealer => <button key={dealer.user_id} disabled={busy} onClick={() => selectDealer(dealer)} style={DEALER_BUTTON_STYLE}>{dealer.display_name} · {dealer.percent_off}% off{!dealer.active ? ' · Paused' : ''}</button>)}</div>
@@ -8061,13 +8134,20 @@ function ProductPage({ onAddToCart }) {
 const ORDER_APP_BUTTON = { padding: "10px 14px", minHeight: 44, background: "transparent", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-primary)", fontWeight: 700, fontSize: 15, cursor: "pointer", textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" };
 
 function OrderAppHeader() {
-  const { isLoggedIn } = useAuth();
-  return <header style={{ position: "fixed", inset: "0 0 auto", zIndex: 1000, padding: "calc(4px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 4px max(16px, env(safe-area-inset-left, 0px))", background: "var(--bg-primary)", borderBottom: "1px solid var(--border)" }}>
-    <div style={{ maxWidth: 1232, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-      <Link to="/admin/orders" aria-label="Tier One Orders" style={{ display: "flex", alignItems: "center", minWidth: 0 }}>
-        <img src="/logo-wide.png" alt="Tier One BioSystems" width="600" height="242" style={{ width: 168, maxWidth: "100%", height: "auto" }} />
+  const { isLoggedIn, user } = useAuth();
+  const { pathname } = useLocation();
+  const connection = useSyncExternalStore(subscribeOrderApp, getOrderAppState);
+  const staff = hasOrderManagerRole(user) && pathname.startsWith("/admin/");
+  return <header className="ops-header">
+    <div className="ops-bar">
+      <Link to="/admin/orders" aria-label="Tier One Orders" className="ops-brand">
+        <img src="/logo-wide.png" alt="Tier One BioSystems" width="600" height="242" />
       </Link>
-      <Link to={isLoggedIn ? "/account" : "/"} style={ORDER_APP_BUTTON}>{isLoggedIn ? "Account" : "Website"}</Link>
+      {staff && <div className="ops-nav-wrap" inert={connection.needsRefresh || undefined}><AdminOperationsNav /></div>}
+      <OrderAppTools />
+      <Link className="ops-account" to={isLoggedIn ? "/account" : "/"} aria-label={isLoggedIn ? "Account" : "Website"}>
+        <OrderIcon name="account" size={20} /><span>{isLoggedIn ? "Account" : "Website"}</span>
+      </Link>
     </div>
   </header>;
 }
@@ -8077,12 +8157,8 @@ function OrderAppTools() {
   const { user, session } = useAuth();
   const staff = session?.access_token && hasOrderManagerRole(user);
   const [showHelp, setShowHelp] = useState(false);
-  return <aside aria-label="Order app" style={{ maxWidth: 1280, margin: "0 auto", padding: "0 24px", fontSize: 16 }}>
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-      <span style={{ color: app.online && !app.needsRefresh ? "var(--text-dim)" : "#fbbf24" }} role="status">
-        {!app.online ? "Offline · Order actions are paused" : app.needsRefresh ? "Connection restored · Reload before making changes" : "Live connection required"}
-      </span>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+  return <aside aria-label="Order app" className="ops-tools">
+      <div className="ops-actions">
         {staff && app.installed && app.online && !app.needsRefresh && !app.updateAvailable && (
           window.Notification && navigator.serviceWorker
             ? <OrderAlerts key={user.id} token={session.access_token} buttonStyle={ORDER_APP_BUTTON} />
@@ -8093,8 +8169,9 @@ function OrderAppTools() {
         {app.updateAvailable && !app.needsRefresh && <button type="button" style={ORDER_APP_BUTTON} onClick={loadOrderAppUpdate}>Update app</button>}
         {!app.installed && <button type="button" style={ORDER_APP_BUTTON} aria-expanded={app.canInstall ? undefined : showHelp} onClick={app.canInstall ? installOrderApp : () => setShowHelp(value => !value)}>Install app</button>}
       </div>
-    </div>
-    {!app.online && <p role="alert" style={{ marginTop: 12, padding: 14, border: "1px solid #735c26", color: "#fbbf24" }}>Reconnect, then reload to see current orders and stock. No offline changes are queued. If a connection dropped while saving, check the order after reloading before trying again.</p>}
+    <div className="ops-feedback">
+    {app.online && app.needsRefresh && <p role="status">Connection restored · Reload before making changes</p>}
+    {!app.online && <p role="alert" style={{ marginTop: 12, padding: 14, border: "1px solid #735c26", color: "#fbbf24" }}>Offline · Order actions are paused. Reconnect, then reload to see current orders and stock. No offline changes are queued. If a connection dropped while saving, check the order after reloading before trying again.</p>}
     {app.updateAvailable && <p style={{ color: "var(--text-dim)", marginTop: 10 }}>An update is ready. Finish any open work before updating.</p>}
     {showHelp && !app.installed && <div style={{ padding: 16, marginTop: 12, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-card)", lineHeight: 1.7 }}>
       <strong style={{ color: "var(--text-primary)" }}>Install Tier One Orders</strong>
@@ -8104,6 +8181,7 @@ function OrderAppTools() {
       <p style={{ color: "var(--text-dim)", marginTop: 8 }}>Open the new T1 Orders icon and sign in with your staff account. A live connection is required.</p>
     </div>}
     {app.error && <p role="status" style={{ color: "var(--text-secondary)", marginTop: 10 }}>{app.error}</p>}
+    </div>
   </aside>;
 }
 
@@ -8243,7 +8321,6 @@ export default function App() {
         />
       )}
       <div className={orderApp ? "order-app" : undefined}>
-      {orderApp && <OrderAppTools />}
       <div className={orderApp ? "order-app-content" : undefined} inert={orderApp && (!appConnection.online || appConnection.needsRefresh) ? true : undefined}>
       <Routes>
         <Route path="/" element={<HomePage onAddToCart={addToCart} onSelectProduct={setSelectedProduct} ageVerified={ageVerified} />} />
