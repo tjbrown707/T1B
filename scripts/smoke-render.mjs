@@ -242,6 +242,11 @@ for (const {
           fulfillmentRequest = JSON.parse(options.body);
           order = { ...order, fulfillment_method: fulfillmentRequest.fulfillmentMethod, fulfillment_status: "READY_TO_PICK" };
           payload = { order };
+        } else if (queueQueries.at(-1).get("status") === "DELIVERED") {
+          payload = { total: 1, orders: [{ ...order, status: "DELIVERED", fulfillment_status: "DELIVERED",
+            shipment: { carrier: "USPS", carrier_status: "DELIVERED", status: "DELIVERED",
+              carrier_event_at: "2026-09-11T12:00:00Z", tracking_checked_at: "2026-09-14T12:00:00Z",
+              tracking_number: "94001002003", tracking_url: "https://example.com/track", label_url: "https://example.com/label" } }] };
         } else payload = { orders: [order], total: 1 };
       } else if (String(url).includes("/admin-print")) payload = { packing: { configured: true, available: true } };
       return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -581,6 +586,17 @@ for (const {
       clickButton("Clear filters");
       await tick();
       if (queueQueries.at(-1).has("q") || queueQueries.at(-1).has("status") || search.value) throw new Error("Filters were not cleared");
+      const filter = window.document.querySelector('[aria-label="Filter by status"]');
+      filter.value = "DELIVERED";
+      filter.dispatchEvent(new window.Event("change", { bubbles: true }));
+      await tick();
+      if (window.document.querySelector(".oq-state")?.textContent !== "Delivered" ||
+          !window.document.querySelector(".oq-method")?.textContent.includes("Sep 11")) throw new Error("Delivery date missing on order row");
+      window.document.querySelector(".oq-next button").click();
+      await tick();
+      const panel = window.document.querySelector(".oq-fulfillment");
+      if (panel.hidden || !panel.textContent.includes("USPS · Delivered") || !panel.textContent.includes("Last checked Sep 14")
+        || !panel.querySelector('a[href="https://example.com/track"]')) throw new Error("Carrier details or tracking link missing");
     } catch (error) { errors.push(`Fulfillment switch: ${error.message}`); }
   }
   if (exerciseLotAssignment) {

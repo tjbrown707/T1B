@@ -31,6 +31,16 @@ the address bar. On a Mac in Safari, use **File → Add to Dock**.
 
 ## Daily use
 
+- For Shippo shipments, **Orders** shows **Shipped** after a carrier transit
+  update and **Delivered** after delivery confirmation. Tap **Refresh** to
+  load the latest saved results. Filter by **Delivered** to see completed
+  orders, including local handoffs. In **Fulfillment**, check the carrier,
+  delivery time when available, and last check time. **Track** opens the
+  carrier page. The last check time is when the app looked up the shipment.
+- New labels normally get checked within five minutes. Active shipments are
+  checked about every 30 minutes, and labels over 60 days old are checked
+  daily. Carrier scans may take longer to appear. If tracking is unavailable,
+  the order keeps its last known status.
 - For multi-lot orders, open **Details** after payment and any required stock
   allocation. The app fills quantities from the oldest receipts first, splitting
   across lots if needed. Edit the quantities or tap **Use oldest first** to

@@ -7,6 +7,16 @@ records state that is not obvious from the code or the git log.
 
 ## Staff order-management PWA — December 2026
 
+The `shipment_tracking` migration and scheduled `sync-shipment-tracking`
+function sync live Shippo labels using the existing server token. Every five
+minutes the worker claims up to 20 due shipments. It checks each active label
+roughly twice an hour and older labels daily. Delivered shipments leave the
+queue. Tracking scans can supply a delivery timestamp, which is kept separate
+from the lookup time. Transactions and tracking numbers must match. Only
+the server can update shipment and order statuses through the tracking RPC.
+Tracking never requests postage, printing, email, payment or stock changes.
+The order list reloads saved results on Refresh.
+
 The **Details** section now suggests shipment quantities in receipt order
 after payment and stock allocation. The database already returns lots by
 `received_at`, then `created_at`, then ID. Preserve that ordering in

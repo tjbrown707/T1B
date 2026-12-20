@@ -5262,6 +5262,7 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
     : "";
   const localEmailNeedsReview = order.trackingEmail?.status === "NEEDS_REVIEW";
   const hold = formatReservationHold(order);
+  const tracking = shipmentProgress(order);
   const needsLots = order.lot_selection_required && ["AWAITING_PAYMENT", "PAID"].includes(order.payment_status);
   const backorder = order.backorder_pending && order.payment_status !== "CANCELLED";
   const name = order.customer_name || "Guest customer";
@@ -5295,7 +5296,7 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
         </span>
         <span className="oq-method">
           <OrderIcon name={isLocalHandoff(order) ? "pickup" : "ship"} size={16} />
-          {isLocalHandoff(order) ? "Local handoff" : "Shipping"}
+          {isLocalHandoff(order) ? "Local handoff" : tracking?.summary || "Shipping"}
         </span>
         <strong className="oq-amount">${Number(order.total || 0).toFixed(2)}</strong>
         <span className="oq-chevron"><OrderIcon name="down" /></span>
@@ -6133,6 +6134,29 @@ function orderEmailStatusMessage(notification) {
   return "";
 }
 
+function shipmentProgress(order) {
+  const shipment = order.shipment;
+  if (isLocalHandoff(order) || !shipment?.carrier_status) return null;
+  const delivered = shipment.carrier_status === "DELIVERED";
+  const label = {
+    PRE_TRANSIT: "Awaiting carrier scan",
+    TRANSIT: "In transit",
+    FAILURE: "Delivery issue",
+    RETURNED: "Returning to sender",
+    DELIVERED: "Delivered",
+    UNKNOWN: "Awaiting tracking",
+  }[shipment.carrier_status];
+  const eventAt = shipment.carrier_event_at;
+  const date = delivered && eventAt
+    ? new Date(eventAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : "";
+  return {
+    label, summary: delivered ? date || shipment.carrier : label,
+    eventAt, checkedAt: shipment.tracking_checked_at,
+    problem: ["FAILURE", "RETURNED"].includes(shipment.carrier_status),
+  };
+}
+
 function OrderShippingControls({ order, session, onShipment, setNotice }) {
   const [parcel, setParcel] = useState({ ...DEFAULT_PARCEL });
   const [rates, setRates] = useState([]);
@@ -6141,6 +6165,7 @@ function OrderShippingControls({ order, session, onShipment, setNotice }) {
   const [error, setError] = useState("");
 
   const shipment = order.shipment || null;
+  const progress = shipmentProgress(order);
   const labelUrl = shipment?.label_url || shipment?.labelUrl || "";
   const trackingNumber = shipment?.tracking_number || shipment?.trackingNumber || "";
   const trackingUrl = shipment?.tracking_url || shipment?.trackingUrl || "";
@@ -6233,6 +6258,13 @@ function OrderShippingControls({ order, session, onShipment, setNotice }) {
   return (
     <div className="oq-shipping">
       <AdminDetailHeading>Shipping label</AdminDetailHeading>
+      {progress && <div style={{ marginBottom: 12, color: "var(--text-secondary)" }}>
+        <strong style={{ color: progress.problem ? "#fbbf24" : "var(--text-primary)" }}>
+          {shipment.carrier && shipment.carrier + " · "}{progress.label}
+          {progress.eventAt && <> · <time dateTime={progress.eventAt}>{formatAdminOrderDate(progress.eventAt)}</time></>}
+        </strong>
+        {progress.checkedAt && <div style={{ fontSize: 13 }}>Last checked {formatAdminOrderDate(progress.checkedAt)}</div>}
+      </div>}
       {trackingEmailMessage && (
         <div
           role={trackingEmailNeedsReview ? "alert" : "status"}

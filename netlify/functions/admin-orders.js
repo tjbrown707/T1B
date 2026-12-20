@@ -149,7 +149,7 @@ async function loadOrderShipments(supabase, orderIds) {
   if (orderIds.length === 0) return grouped;
   const { data, error } = await supabase
     .from("order_shipments")
-    .select("order_id,status,carrier,service_name,postage_amount,currency,tracking_number,tracking_url,label_url,parcel,error_message")
+    .select("order_id,status,carrier,service_name,postage_amount,currency,tracking_number,tracking_url,label_url,parcel,error_message,carrier_status,carrier_event_at,tracking_checked_at")
     .in("order_id", orderIds);
   if (error) {
     console.error("admin-orders: shipment read failed:", error);
