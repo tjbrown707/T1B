@@ -31,6 +31,13 @@ the address bar. On a Mac in Safari, use **File → Add to Dock**.
 
 ## Daily use
 
+- In **Orders**, search by order number, name, email or phone. Tap **Status**
+  to filter the list on your phone. **Clear filters** returns to all orders.
+- Tap the customer name or arrow to open an order. **Details** holds items,
+  lots, contact information and delivery method. **Payment** holds totals,
+  corrections and unpaid cancellation. **Fulfillment** holds packing slips,
+  pickup labels, postage and tracking. You can switch sections without losing
+  unfinished entries. Finish edits before refreshing or filtering the list.
 - The app opens **Orders**. Use **Orders**, **Inventory**, and **Dealers** to
   switch between existing staff tools. **Account** includes the existing
   sign-out control.

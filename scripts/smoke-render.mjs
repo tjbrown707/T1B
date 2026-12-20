@@ -112,7 +112,7 @@ const ROUTES = [
   { path: "/admin/orders", expect: "Change Delivery Method", signedIn: true, exerciseFulfillment: true },
   { path: "/admin/orders", expect: "Edit Amount Received", signedIn: true, exercisePaymentEmail: true },
   { path: "/admin/orders", expect: "Save Lot Assignment", signedIn: true, exerciseLotAssignment: true },
-  { path: "/admin/orders", expect: "ORDER MANAGEMENT", signedIn: true, exerciseOrderApp: true },
+  { path: "/admin/orders", expect: "Newest first", signedIn: true, exerciseOrderApp: true },
   { path: "/admin/inventory", expect: "RECEIVE A NEW LOT", signedIn: true, exerciseInventory: true },
   { path: '/dealer', expect: 'SIGN IN', forbidBody: ['Dealer orders', 'New customer order'] },
   { path: '/dealer', expect: 'New customer order', signedIn: true, exerciseDealer: true, requireBody: ['You keep 60%', 'Still owed to Tier One', 'Discount code'] },
@@ -171,6 +171,7 @@ for (const {
     String(url).includes("/product-availability") ? { products: PRODUCTS.map(product => ({ id: product.id, available: product.id === "bpc157-5" ? 0 : 50, estimatedShipDate: product.id === "bpc157-5" ? "2026-10-02" : null })) } : String(url).includes('/dealers') ? { dealer: null, orders: [], summary: {} } : String(url).includes("/token") ? fixtureSession : String(url).includes("/orders") ? [] : {}
   ), { status: 200, headers: { "Content-Type": "application/json" } });
   let fulfillmentRequest;
+  const queueQueries = [];
   const alertActions = [];
   if (exerciseOrderApp) {
     const worker = new window.EventTarget();
@@ -227,6 +228,7 @@ for (const {
     window.fetch = async (url, options = {}) => {
       let payload = {};
       if (String(url).includes("/admin-orders")) {
+        if (options.method !== "PATCH") queueQueries.push(new URL(url, window.location.href).searchParams);
         if (options.method === "PATCH") {
           fulfillmentRequest = JSON.parse(options.body);
           order = { ...order, fulfillment_method: fulfillmentRequest.fulfillmentMethod, fulfillment_status: "READY_TO_PICK" };
@@ -491,6 +493,11 @@ for (const {
     try {
       const button = label => [...window.document.querySelectorAll("button")].find(el => el.textContent === label);
       const tick = () => new Promise(resolve => setTimeout(resolve, 80));
+      window.document.querySelector('.oq-summary').click();
+      await tick();
+      button("Payment").click();
+      await tick();
+      if (button("Edit Amount Received").closest("[hidden]")) throw new Error("Payment editor not visible in Payment");
       if (!root.textContent.includes("Sent to sales@tierone.bio")) throw new Error("Sent payment email state is missing");
       button("Edit Amount Received").click();
       await tick();
@@ -515,6 +522,27 @@ for (const {
         button.click();
       };
       const tick = () => new Promise(resolve => setTimeout(resolve, 80));
+      const summary = window.document.querySelector(".oq-summary");
+      if (summary.getAttribute("aria-expanded") !== "false") throw new Error("Packed order should start collapsed");
+      clickButton("Shipping label");
+      await tick();
+      const parcel = window.document.querySelector(".admin-shipping-fields input");
+      if (!parcel || parcel.closest("[hidden]")) throw new Error("Shipping shortcut did not open fulfillment");
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(parcel, "11");
+      parcel.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await tick();
+      clickButton("Details");
+      await tick();
+      clickButton("Fulfillment");
+      await tick();
+      if (window.document.querySelector(".admin-shipping-fields input")?.value !== "11") throw new Error("Section switch lost unsaved parcel");
+      clickButton("Close order");
+      await tick();
+      if (summary.getAttribute("aria-expanded") !== "false") throw new Error("Order stayed open");
+      summary.click();
+      await tick();
+      clickButton("Details");
+      await tick();
       clickButton("Change Delivery Method");
       await tick();
       window.document.querySelectorAll('input[name^="delivery-method-"]')[1].click();
@@ -531,6 +559,19 @@ for (const {
       await tick();
       if (fulfillmentRequest?.expectedFulfillmentMethod !== "LOCAL_HANDOFF" || fulfillmentRequest?.fulfillmentMethod !== "SHIP") throw new Error("Incorrect reverse fulfillment update");
       if (!root.textContent.includes("changed to shipping")) throw new Error("Saved shipping missing");
+      clickButton("Paid");
+      await tick();
+      if (queueQueries.at(-1).get("status") !== "PAID") throw new Error("Quick filter did not request paid orders");
+      const search = window.document.querySelector('[aria-label="Search orders"]');
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(search, "Test");
+      search.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await tick();
+      search.form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+      await tick();
+      if (queueQueries.at(-1).get("q") !== "Test" || queueQueries.at(-1).get("status") !== "PAID") throw new Error("Search lost active filter");
+      clickButton("Clear filters");
+      await tick();
+      if (queueQueries.at(-1).has("q") || queueQueries.at(-1).has("status") || search.value) throw new Error("Filters were not cleared");
     } catch (error) { errors.push(`Fulfillment switch: ${error.message}`); }
   }
   if (exerciseLotAssignment) {
@@ -542,6 +583,7 @@ for (const {
       const oldInput = window.document.querySelector('input[aria-label="Vials from lot OLD-LOT for glp3rt-10"]');
       const newInput = window.document.querySelector('input[aria-label="Vials from lot NEW-LOT for glp3rt-10"]');
       if (!oldInput || oldInput.value !== "0" || newInput?.value !== "0") throw new Error("Multiple lots must require explicit quantities");
+      if (oldInput.closest("[hidden]")) throw new Error("Required lot selection should be visible immediately");
       oldInput.closest("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
       await tick();
       if (lotRequest || !root.textContent.includes("Assign exactly 3 vials")) throw new Error("Incorrect quantity reached server");
