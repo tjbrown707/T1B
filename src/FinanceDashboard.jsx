@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { financialTotals, investmentTotals, yearMonths } from "./data/finance.js";
+import { Expenses, ExpenseEditor } from "./Expenses.jsx";
 import "./finance.css";
 
 const labels = "January February March April May June July August September October November December".split(" ");
@@ -16,7 +17,8 @@ async function requestReport(token, change, signal) {
     body: change ? JSON.stringify(change) : undefined,
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok || !Array.isArray(data?.months) || !Array.isArray(data?.lots)) {
+  if (!res.ok || !Array.isArray(data?.months) || !Array.isArray(data?.lots)
+      || !Array.isArray(data.expenseItems) || !Array.isArray(data.charges) || !data.asOf) {
     throw new Error(data?.error || "Could not load the report. Check your connection and refresh.");
   }
   return data;
@@ -39,7 +41,12 @@ export default function FinanceDashboard({ token }) {
       if (controller.signal.aborted) return;
       setData(result);
       if (entry) setEditor(null);
-      setStatus({ message: entry ? "Saved. Report updated." : "" });
+      if (entry?.type === "expense" && !entry.voided && (!entry.monthly || !entry.revision)) {
+        setYear(entry.date.slice(0,4));
+        setMonth(m => m && entry.date.slice(0,7));
+      }
+      const future = entry?.type === "expense" && !entry.voided && entry.date > result.asOf;
+      setStatus({ message: future ? "Scheduled. Profit will update on " + entry.date + "." : entry ? "Saved. Report updated." : "" });
     }).catch(error => {
       if (!controller.signal.aborted) setStatus({ error: error.message });
     });
@@ -56,6 +63,7 @@ export default function FinanceDashboard({ token }) {
   }
   const investments = data?.investments ?? [];
   const years = [...new Set([currentYear(), year, ...(data?.months || []).map(m => m.month.slice(0,4)),
+    ...(data?.expenseItems || []).map(i => i.starts_on.slice(0,4)),
     ...investments.filter(i => i.paid_on && !i.voided).map(i => i.paid_on.slice(0,4))])].sort().reverse();
   const months = yearMonths(data?.months || [], year);
   const selected = months.find(m => m.month === month);
@@ -70,14 +78,13 @@ export default function FinanceDashboard({ token }) {
       <button disabled={status.busy} onClick={() => refresh()}>Refresh</button>
     </div>
     <nav className="fin-nav" aria-label="Finance">
-      {["Performance","Lot costs","Investment"].map(label => <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>
+      {["Performance","Expenses","Lot costs","Investment"].map(label => <button key={label} aria-pressed={view === label} onClick={() => setView(label)}>
         {label}{label === "Lot costs" && missing > 0 && " (" + missing + " missing)"}</button>)}
     </nav>
     {!editor && status.error && <p role="alert">{status.error}</p>}
     {status.busy && !editor && <p role="status">Loading financials…</p>}
     {status.message && <p role="status">{status.message}</p>}
-    {data && view === "Performance" && <>
-      <div className="fin-period">
+    {data && ["Performance","Expenses"].includes(view) && <div className="fin-period">
         <select aria-label="Year" value={year} onChange={e => { setYear(e.target.value); setMonth(""); }}>
           {years.map(y => <option key={y}>{y}</option>)}
         </select>
@@ -85,8 +92,10 @@ export default function FinanceDashboard({ token }) {
           <option value="">Full year</option>
           {months.map((m,i) => <option key={m.month} value={m.month}>{labels[i]}</option>)}
         </select>
-        <span>{totals.orders} paid orders · {totals.units} vials</span>
-      </div>
+        {view === "Performance" && <span>{totals.orders} paid orders · {totals.units} vials</span>}
+      </div>}
+    {data && view === "Expenses" && <Expenses data={data} period={month || year} totals={totals} edit={edit} busy={status.busy} money={money} />}
+    {data && view === "Performance" && <>
       <section className="fin-kpis" aria-label="Financial summary">
         {[
           ["Collected revenue",money(totals.revenue)],["Gross profit",money(totals.gross)],
@@ -100,10 +109,9 @@ export default function FinanceDashboard({ token }) {
             <div><dt>Inventory sold, including freight</dt><dd>{money(totals.cost)}</dd></div>
             <div><dt>Gross margin</dt><dd>{percent(totals.grossMargin)}</dd></div>
             <div><dt>Recorded postage</dt><dd>{money(totals.postage)}</dd></div>
-            <div><dt>Other expenses</dt><dd>{money(totals.expenses)}</dd></div>
+            <div><dt>Operating expenses</dt><dd>{money(totals.expenses)}</dd></div>
           </dl>
-          {selected ? <><button disabled={status.busy} onClick={() => edit({ type: "expenses", id: month, title: labels[months.indexOf(selected)] + " " + year, entry: selected })}>Edit monthly expenses</button>
-            {selected.note && <p>{selected.note}</p>}</> : <p>Select a month to enter additional expenses.</p>}
+          <button onClick={() => setView("Expenses")}>Manage expenses</button>
         </div>
         <div>
           <h2>How to read this report</h2>
@@ -131,7 +139,7 @@ export default function FinanceDashboard({ token }) {
       </div>
       {!matches.length && <p>No matching lots.</p>}
     </>}
-    {editor && <FinanceEditor editor={editor} status={status} save={refresh} close={() => setEditor(null)} />}
+    {editor && <FinanceDialog editor={editor} status={status} save={refresh} close={() => setEditor(null)} />}
   </main>;
 }
 
@@ -151,21 +159,27 @@ function MonthlyTable({ months, month, year, onSelect }) {
   </section>;
 }
 
-function FinanceEditor({ editor, status, save, close }) {
+function FinanceDialog(props) {
   const dialog = useRef(null);
-  const { type, id, title, entry } = editor;
-  const lot = type === "lot";
-  const investment = type === "investment";
-  const [value, setValue] = useState(String((lot ? entry.cost : investment ? entry.amount : entry.expenses) ?? ""));
-  const [estimated, setEstimated] = useState(Boolean(entry.estimated));
-  const [note, setNote] = useState(entry.note || "");
+  const { editor, status, close } = props;
   useEffect(() => {
     const el = dialog.current;
     el.showModal();
     return () => el.close();
   }, []);
   return <dialog ref={dialog} aria-labelledby="finance-editor-title" onCancel={e => { e.preventDefault(); if (!status.busy) close(); }}>
-    <form onSubmit={e => {
+    {["expense","charge"].includes(editor.type) ? <ExpenseEditor {...props} /> : <FinanceEditor {...props} />}
+  </dialog>;
+}
+
+function FinanceEditor({ editor, status, save, close }) {
+  const { type, id, title, entry } = editor;
+  const lot = type === "lot";
+  const investment = type === "investment";
+  const [value, setValue] = useState(String((lot ? entry.cost : investment ? entry.amount : entry.expenses) ?? ""));
+  const [estimated, setEstimated] = useState(Boolean(entry.estimated));
+  const [note, setNote] = useState(entry.note || "");
+  return <form onSubmit={e => {
       e.preventDefault();
       const fields = new FormData(e.currentTarget);
       save({ type, id, revision: entry.revision ?? 0, value, estimated, note,
@@ -180,7 +194,7 @@ function FinanceEditor({ editor, status, save, close }) {
         </select></label>
         <label>Payment date (optional)<input type="date" name="date" min="2000-01-01" max="2099-12-31" defaultValue={entry.paid_on || ""} /></label>
         <label>Shipping included in total ($)<input type="text" inputMode="decimal" name="freight" pattern="[0-9]{1,9}([.][0-9]{1,2})?" defaultValue={entry.freight ?? 0} /></label>
-      </> : <p>{lot ? "Include your share of freight and discounts. Changes apply to every sale from this lot." : "Enter the monthly total for packaging, fees, overhead and other costs. Leave out inventory and postage already counted."}</p>}
+      </> : <p>{lot ? "Include your share of freight and discounts. Changes apply to every sale from this lot." : "This is the original monthly total. Leave out costs already listed individually."}</p>}
       <label>{lot ? "Cost per vial ($)" : investment ? "Total paid including shipping ($)" : "Other expenses ($)"}
         <input required type="text" inputMode="decimal" pattern={lot ? "[0-9]{1,6}([.][0-9]{1,6})?" : "[0-9]{1,9}([.][0-9]{1,2})?"} value={value} onChange={e => setValue(e.target.value)} /></label>
       {lot && <label className="fin-check"><input type="checkbox" checked={estimated} onChange={e => setEstimated(e.target.checked)} />Estimated cost</label>}
@@ -191,8 +205,7 @@ function FinanceEditor({ editor, status, save, close }) {
         <button type="button" disabled={status.busy} onClick={close}>Cancel</button>
         <button type="submit" disabled={status.busy}>{status.busy ? "Saving…" : "Save changes"}</button>
       </div>
-    </form>
-  </dialog>;
+    </form>;
 }
 
 function Investments({ entries, edit, years, busy }) {

@@ -33,6 +33,7 @@ try {
   sql += '\n' + readFileSync('tests/sql/shipment-tracking.sql', 'utf8');
   sql += '\n' + readFileSync('tests/sql/customer-profiles.sql', 'utf8');
   sql += '\n' + readFileSync('tests/sql/finance.sql', 'utf8');
+  sql += '\n' + readFileSync('tests/sql/expense-ledger.sql', 'utf8');
   execFileSync('docker', ['exec', '-i', name, 'psql', '-U', 'postgres', '-v', 'ON_ERROR_STOP=1'], {
     input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
   });

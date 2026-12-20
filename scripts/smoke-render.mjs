@@ -181,7 +181,9 @@ for (const {
     const baseFetch = window.fetch;
     const year = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: "America/Phoenix" }).format(new Date());
     window.fetch = async (url, options) => String(url).includes("/admin-finance")
-      ? new Response(JSON.stringify({ months: [{ month: year + "-01", revenue: 345, cost: 90, postage: 9, expenses: 10, orders: 3 }], lots: [] }),
+      ? new Response(JSON.stringify({ months: [{ month: year + "-01", revenue: 345, cost: 90, postage: 9, expenses: 10, orders: 3 }], lots: [],
+          asOf: year + "-01-01", expenseItems: [{ id: "1", title: "Hosting", category: "Website", monthly: true, starts_on: year + "-01-01", amount: 10 }],
+          charges: [{ id: "1", due: year + "-01-01", amount: 10 }] }),
         { headers: { "Content-Type": "application/json" } })
       : baseFetch(url, options);
   }
@@ -467,6 +469,13 @@ for (const {
   const privateRobotsClean = !expectHeadRobots
     || [...adminRobotsHistory].every(value => value === expectHeadRobots);
   const publicBodyClean = forbiddenBodyHits.length === 0 && missingBodyTerms.length === 0;
+  if (exerciseFinance) {
+    root.querySelector(".fin-nav button:nth-child(2)")?.click();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    for (const term of ["Hosting", "Website", "$10.00", "$236.00", "Add expense", "Edit series", "This month"]) {
+      if (!root.textContent.includes(term)) errors.push("Missing expense detail " + term);
+    }
+  }
   if (exerciseSaleCart && isSaleActive()) {
     if (!root.textContent.includes('discount is applied automatically. Discount codes are unavailable during the sale.')) errors.push('Sale cart explanation is missing');
     if (window.document.querySelector('input[placeholder="Enter code"]')) errors.push('Sale cart allows code entry');
