@@ -1,4 +1,5 @@
 import "./src/order-console.css";
+import FinanceDashboard from "./src/FinanceDashboard.jsx";
 import { canAssignOrderLots, initialLotQuantities, validateLotQuantities } from "./src/data/lot-assignment.js";
 import { needsOrderCopy } from "./src/data/packing-slip.js";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, lazy, Suspense } from "react";
@@ -6084,6 +6085,7 @@ function signedNumber(value) {
 
 function OrderIcon({ name, size = 18 }) {
   const paths = {
+    finance: "M3 3v18h18 M7 16v-4 M12 16V8 M17 16V4",
     orders: "M5 5h14v16H5z M9 3h6v4H9z M9 12h6m-6 4h4",
     inventory: "M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10 M7.5 4.5l9 5",
     dealers: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0 M16 4a3.5 3.5 0 0 1 0 7m1 3a5 5 0 0 1 5 5v2",
@@ -6097,10 +6099,23 @@ function OrderIcon({ name, size = 18 }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
 
+function AdminFinancePage() {
+  const { user, session, loading, isLoggedIn } = useAuth();
+  const allowed = isLoggedIn && user.app_metadata?.role === "admin";
+  useRouteMeta("/admin/finance", { revealStaffTitle: !loading && allowed });
+  if (loading) return null;
+  if (!isLoggedIn) return <Navigate to="/login?redirect=/admin/finance" replace />;
+  if (!allowed) return <main className="order-console">Administrator access required.</main>;
+  return <FinanceDashboard key={user.id} token={session.access_token} />;
+}
+
 function AdminOperationsNav() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
+  const links = ["Orders", "Inventory", "Dealers"];
+  if (user?.app_metadata?.role === "admin") links.push("Finance");
   return <nav className="ops-nav" aria-label="Staff operations">
-    {["Orders", "Inventory", "Dealers"].map(label => {
+    {links.map(label => {
       const id = label.toLowerCase();
       const path = "/admin/" + id;
       return <Link key={id} to={path} aria-current={pathname.replace(/\/$/, "") === path ? "page" : undefined}>
@@ -8412,6 +8427,7 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/admin/orders" element={<AdminOrdersPage />} />
+        <Route path="/admin/finance" element={<AdminFinancePage />} />
         <Route path="/admin/inventory" element={<AdminInventoryPage />} />
         <Route path="/admin/dealers" element={<AdminDealersPage />} />
         <Route path="/admin" element={<Navigate to="/admin/orders" replace />} />

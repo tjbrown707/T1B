@@ -247,6 +247,7 @@ export const STATIC_ROUTES = [
   {
     path: "/dealer", title: "Dealer Desk", description: "Dealer pricing and order history.", h1: "Dealer desk", noindex: true,
   },
+  { path: "/admin/finance", title: "Financial Performance", description: "Administrator financial reports.", h1: "Financial performance", noindex: true, staffOnly: true },
   { path: "/admin/dealers", title: "Dealer Management", description: "Staff dealer management.", h1: "Dealers", noindex: true, staffOnly: true },
   {
     // Compatibility route for the first admin-console deployment. React

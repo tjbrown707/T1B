@@ -1,0 +1,25 @@
+// The database rounds costs once per month. Add those reported cents so
+// yearly values always reconcile with the displayed monthly breakdown.
+const counters = ["orders", "units", "missing", "missing_payment", "estimated", "fallback_date", "fallback_lot", "missing_postage"];
+const amounts = ["revenue", "cost", "postage", "expenses"];
+
+export function financialTotals(months) {
+  const result = {};
+  for (const key of counters) result[key] = months.reduce((sum, m) => sum + Number(m[key] ?? 0), 0);
+  for (const key of amounts) result[key] = months.reduce((sum, m) => sum + Math.round(Number(m[key] ?? 0) * 100), 0);
+  if (result.missing) result.cost = null;
+  if (result.missing_payment) result.revenue = null;
+  result.gross = result.cost == null || result.revenue == null ? null : result.revenue - result.cost;
+  result.net = result.gross == null ? null : result.gross - result.postage - result.expenses;
+  result.margin = result.revenue && result.net != null ? result.net * 100 / result.revenue : null;
+  result.grossMargin = result.revenue && result.gross != null ? result.gross * 100 / result.revenue : null;
+  return result;
+}
+
+export function yearMonths(data, year) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const month = year + "-" + String(i + 1).padStart(2, "0");
+    const entry = data.find(m => m.month === month) ?? { month };
+    return { ...entry, totals: financialTotals([entry]) };
+  });
+}
