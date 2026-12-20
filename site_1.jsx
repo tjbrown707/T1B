@@ -8203,7 +8203,7 @@ function ProductPage({ onAddToCart }) {
   </>);
 };
 
-const ORDER_APP_BUTTON = { padding: "10px 14px", minHeight: 44, background: "transparent", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-primary)", fontWeight: 700, fontSize: 15, cursor: "pointer", textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" };
+const ORDER_APP_BUTTON = { padding: "10px 14px", minHeight: 44, background: "transparent", border: "1px solid var(--border)", color: "var(--text-primary)", cursor: "pointer", textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" };
 
 function OrderAppHeader() {
   const { isLoggedIn, user } = useAuth();
@@ -8245,7 +8245,7 @@ function OrderAppTools() {
     {app.online && app.needsRefresh && <p role="status">Connection restored · Reload before making changes</p>}
     {!app.online && <p role="alert" style={{ marginTop: 12, padding: 14, border: "1px solid #735c26", color: "#fbbf24" }}>Offline · Order actions are paused. Reconnect, then reload to see current orders and stock. No offline changes are queued. If a connection dropped while saving, check the order after reloading before trying again.</p>}
     {app.updateAvailable && <p style={{ color: "var(--text-dim)", marginTop: 10 }}>An update is ready. Finish any open work before updating.</p>}
-    {showHelp && !app.installed && <div style={{ padding: 16, marginTop: 12, border: "1px solid var(--border)", borderRadius: 4, background: "var(--bg-card)", lineHeight: 1.7 }}>
+    {showHelp && !app.installed && <div style={{ padding: 16, marginTop: 12, border: "1px solid var(--border)", background: "var(--bg-card)", lineHeight: 1.7 }}>
       <strong style={{ color: "var(--text-primary)" }}>Install Tier One Orders</strong>
       <p style={{ color: "var(--text-secondary)" }}>iPhone or iPad: open this page in Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add.</p>
       <p style={{ color: "var(--text-secondary)" }}>Android: open this page in Chrome, tap the menu (⋮), then Install app or Add to Home screen.</p>
