@@ -291,10 +291,12 @@ export function validateOrderRequest(body) {
 export function ordersMatch(saved, expected) {
   const fields = [
     "user_id", "order_number", "items_text", "discount_code", "payment_method",
-    "customer_name", "customer_email", "customer_phone", "ship_address",
-    "ship_city", "ship_state", "ship_zip",
+    "customer_email",
   ];
   if (fields.some(field => (saved[field] ?? null) !== (expected[field] ?? null))) return false;
+  const original = saved.checkout_contact ?? saved;
+  const contactFields = ["customer_name", "customer_phone", "ship_address", "ship_city", "ship_state", "ship_zip"];
+  if (contactFields.some(field => (original[field] ?? null) !== (expected[field] ?? null))) return false;
 
   const moneyFields = ["subtotal", "discount_amount", "shipping", "total"];
   if (moneyFields.some(field => Math.round(Number(saved[field]) * 100) !== Math.round(Number(expected[field]) * 100))) {

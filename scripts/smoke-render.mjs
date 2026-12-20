@@ -109,6 +109,7 @@ const ROUTES = [
     expectHeadRobots: "noindex, nofollow",
     forbidHead: ["Order Management", "Staff order management"],
   },
+  { path: "/account", expect: "Profile & Shipping", signedIn: true, exerciseProfile: true },
   { path: "/admin/orders", expect: "Change Delivery Method", signedIn: true, exerciseFulfillment: true },
   { path: "/admin/orders", expect: "Edit Amount Received", signedIn: true, exercisePaymentEmail: true },
   { path: "/admin/orders", expect: "Save Lot Assignment", signedIn: true, exerciseLotAssignment: "suggestion" },
@@ -137,6 +138,7 @@ for (const {
   exerciseLogin = false,
   exerciseSaleCart = false,
   exerciseFulfillment = false,
+  exerciseProfile = false,
   exerciseLotAssignment = false,
   exercisePaymentEmail = false,
   exerciseInventory = false,
@@ -171,6 +173,24 @@ for (const {
   window.fetch = async url => new Response(JSON.stringify(
     String(url).includes("/product-availability") ? { products: PRODUCTS.map(product => ({ id: product.id, available: product.id === "bpc157-5" ? 0 : 50, estimatedShipDate: product.id === "bpc157-5" ? "2026-10-02" : null })) } : String(url).includes('/dealers') ? { dealer: null, orders: [], summary: {} } : String(url).includes("/token") ? fixtureSession : String(url).includes("/orders") ? [] : {}
   ), { status: 200, headers: { "Content-Type": "application/json" } });
+  if (exerciseProfile) {
+    let profile = { id: fixtureUser.id, full_name: "Profile Test", address: "123 Demo St", city: "Old City", state: "AZ", zip: "85001", phone: "5555555555" };
+    const originalFetch = window.fetch;
+    window.fetch = async (url, options = {}) => {
+      const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+      if (String(url).includes("/profiles")) {
+        if (options.method === "PATCH") {
+          const patch = JSON.parse(options.body);
+          if (patch.city === "Fail") return json({ message: "No row updated" }, 406);
+          profile = { ...profile, ...patch };
+        }
+        return json(profile);
+      }
+      if (String(url).includes("/orders")) return json([{ id: "test", order_number: "TEST", status: "PAID",
+        created_at: "2026-11-01T12:00:00Z", total: 50, ship_city: profile.city, ship_address: profile.address }]);
+      return originalFetch(url, options);
+    };
+  }
   let fulfillmentRequest;
   const queueQueries = [];
   const alertActions = [];
@@ -233,7 +253,9 @@ for (const {
     };
   }
   if (exerciseFulfillment) {
-    let order = { id: "22222222-2222-4222-8222-222222222222", order_number: "T1B-TEST", status: "PROCESSING", payment_status: "PAID", fulfillment_status: "PACKED", fulfillment_method: "SHIP", customer_name: "Test Customer", customer_email: "test@example.com", total: 100, payment_amount_received: 100, items: [], allocations: [] };
+    let order = { id: "22222222-2222-4222-8222-222222222222", order_number: "T1B-TEST", status: "PROCESSING", payment_status: "PAID", fulfillment_status: "PACKED", fulfillment_method: "SHIP", customer_name: "Test Customer", customer_email: "test@example.com", total: 100, payment_amount_received: 100, items: [], allocations: [],
+      ship_address: "123 Demo St", ship_city: "Updated City", ship_state: "AZ", ship_zip: "85001",
+      profile_synced_at: "2026-12-19T10:30:00Z", currentProfile: { address: "456 Other Rd", city: "Current City" } };
     window.fetch = async (url, options = {}) => {
       let payload = {};
       if (String(url).includes("/admin-orders")) {
@@ -528,6 +550,22 @@ for (const {
       if (window.document.querySelector('[aria-label="Actual amount received"]')) throw new Error("Email failure kept the saved-payment dialog open");
     } catch (error) { errors.push(`Payment email UI: ${error.message}`); }
   }
+  if (exerciseProfile) {
+    try {
+      const city = [...window.document.querySelectorAll("input")].find(el => el.value === "Old City");
+      const save = async value => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(city, value);
+        city.dispatchEvent(new window.Event("input", { bubbles: true }));
+        await new Promise(resolve => setTimeout(resolve, 50));
+        city.form.querySelector("button[type=submit]").click();
+        await new Promise(resolve => setTimeout(resolve, 150));
+      };
+      await save("Fail");
+      if (!city.form.querySelector('[role="alert"]') || city.form.textContent.includes("Profile saved")) throw new Error("Save failure was hidden");
+      await save("Corrected City");
+      if (!city.form.textContent.includes("Profile saved") || !root.textContent.includes("123 Demo St, Corrected City")) throw new Error("Order history did not refresh");
+    } catch (error) { errors.push(`Account edit: ${error.message}`); }
+  }
   if (exerciseFulfillment) {
     try {
       const clickButton = label => {
@@ -542,6 +580,10 @@ for (const {
       await tick();
       const parcel = window.document.querySelector(".admin-shipping-fields input");
       if (!parcel || parcel.closest("[hidden]")) throw new Error("Shipping shortcut did not open fulfillment");
+      const shippingText = window.document.querySelector(".oq-fulfillment").textContent;
+      if (!shippingText.includes("Updated City") || shippingText.includes("Current City")
+          || !shippingText.includes("Customer details updated")) throw new Error("Shipping destination or correction notice missing");
+      if (!window.document.querySelector(".oq-detail").textContent.includes("Current City")) throw new Error("Separate current profile missing");
       Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(parcel, "11");
       parcel.dispatchEvent(new window.Event("input", { bubbles: true }));
       await tick();

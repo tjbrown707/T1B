@@ -13,7 +13,7 @@ const METHODS = "GET, POST, OPTIONS";
 const ORDER_FIELDS = [
   "id", "order_number", "payment_status", "fulfillment_status", "fulfillment_method", "customer_name",
   "customer_email", "customer_phone", "ship_address", "ship_city", "ship_state",
-  "ship_zip",
+  "ship_zip", "profile_synced_at",
 ].join(",");
 
 export default async function handler(request) {
@@ -83,6 +83,9 @@ async function getRates(auth, orderId, body, config) {
   }
   if (loaded.error) return fail(loaded.status, loaded.error);
   const order = loaded.order;
+  if ((order.profile_synced_at ?? null) !== (body.profileSyncedAt ?? null)) {
+    return fail(409, "Customer details changed. Refresh the order and review the address before getting rates.");
+  }
 
   const { data: existing, error: existingError } = await auth.supabase
     .from("order_shipments")
@@ -151,12 +154,16 @@ async function getRates(auth, orderId, body, config) {
     parcel: parcel.data,
     rate_quotes: rates,
     quoted_at: new Date().toISOString(),
+    quoted_profile_synced_at: order.profile_synced_at ?? null,
     purchase_token: null,
     purchase_started_at: null,
     error_message: null,
     created_by: auth.user.id,
     updated_at: new Date().toISOString(),
   }, { onConflict: "order_id" });
+  if (["stale_shipping_quote", "shipment_already_locked"].includes(saveError?.message)) {
+    return fail(409, "The order changed while getting rates. Refresh and review the delivery details.");
+  }
   if (saveError) return databaseError("rate quote", saveError);
   console.info(`admin-shipping: staff ${auth.user.id} rated ${order.order_number}`);
   return jsonResponse(200, { rates, parcel: parcel.data }, METHODS);
@@ -167,7 +174,7 @@ async function buyLabel(auth, orderId, body) {
   if (!SHIPPO_ID_PATTERN.test(rateId)) return fail(400, "Choose a valid shipping rate.");
   const { data: shipment, error } = await auth.supabase
     .from("order_shipments")
-    .select("*,orders(order_number,payment_status,fulfillment_status,fulfillment_method)")
+    .select("*,orders(order_number,payment_status,fulfillment_status,fulfillment_method,profile_synced_at)")
     .eq("order_id", orderId)
     .maybeSingle();
   if (error) return databaseError("shipment", error);
@@ -183,6 +190,10 @@ async function buyLabel(auth, orderId, body) {
   }
   if (shipment.orders?.payment_status !== "PAID") return fail(409, "Confirm payment before buying a label.");
   if (shipment.orders?.fulfillment_status !== "PACKED") return fail(409, "Mark the order packed before buying its label.");
+  if ((shipment.orders?.profile_synced_at ?? null) !== (body.profileSyncedAt ?? null)
+      || (shipment.quoted_profile_synced_at ?? null) !== (shipment.orders?.profile_synced_at ?? null)) {
+    return fail(409, "Customer details changed. Refresh the order and get new rates.");
+  }
   const quoteAge = Date.now() - new Date(shipment.quoted_at || 0).getTime();
   if (!Number.isFinite(quoteAge) || quoteAge < 0 || quoteAge > 2 * 60 * 60 * 1000) {
     return fail(409, "These rates have expired. Get current rates before buying the label.");
@@ -202,12 +213,13 @@ async function buyLabel(auth, orderId, body) {
       updated_at: new Date().toISOString(),
     })
     .eq("order_id", orderId)
+    .eq("provider_shipment_id", shipment.provider_shipment_id)
     .in("status", ["DRAFT", "ERROR"])
     .is("provider_transaction_id", null)
     .select("id")
     .maybeSingle();
   if (claimError) return databaseError("label purchase lock", claimError);
-  if (!claimed) return fail(409, "Another label purchase started first. Do not submit it again.");
+  if (!claimed) return fail(409, "The rates changed or a purchase already started. Refresh the order before continuing.");
 
   let transaction;
   try {
