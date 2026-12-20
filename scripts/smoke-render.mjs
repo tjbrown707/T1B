@@ -109,6 +109,9 @@ const ROUTES = [
     expectHeadRobots: "noindex, nofollow",
     forbidHead: ["Order Management", "Staff order management"],
   },
+  { path: "/admin/finance", expect: "Sign", expectHeadTitle: SITE_NAME, expectHeadRobots: "noindex, nofollow", forbidHead: ["Financial Performance"] },
+  { path: "/admin/finance", expect: "Administrator access required", signedIn: true, forbidBody: ["Collected revenue"] },
+  { path: "/admin/finance", expect: "Collected revenue", signedIn: true, exerciseFinance: true, requireBody: ["$345.00", "$236.00", "Monthly results"] },
   { path: "/account", expect: "Profile & Shipping", signedIn: true, exerciseProfile: true },
   { path: "/admin/orders", expect: "Change Delivery Method", signedIn: true, exerciseFulfillment: true },
   { path: "/admin/orders", expect: "Edit Amount Received", signedIn: true, exercisePaymentEmail: true },
@@ -139,6 +142,7 @@ for (const {
   exerciseSaleCart = false,
   exerciseFulfillment = false,
   exerciseProfile = false,
+  exerciseFinance = false,
   exerciseLotAssignment = false,
   exercisePaymentEmail = false,
   exerciseInventory = false,
@@ -160,7 +164,7 @@ for (const {
     { url: `https://www.tierone.bio${route}`, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole }
   );
   const { window } = dom;
-  const fixtureUser = { id: "11111111-1111-4111-8111-111111111111", email: "researcher@example.com", role: "authenticated", app_metadata: (exerciseFulfillment || exerciseLotAssignment || exercisePaymentEmail || exerciseInventory || exerciseDealersAdmin || exerciseOrderApp) ? { role: "admin" } : {}, user_metadata: {}, email_confirmed_at: "2026-01-01T00:00:00Z" };
+  const fixtureUser = { id: "11111111-1111-4111-8111-111111111111", email: "researcher@example.com", role: "authenticated", app_metadata: (exerciseFinance || exerciseFulfillment || exerciseLotAssignment || exercisePaymentEmail || exerciseInventory || exerciseDealersAdmin || exerciseOrderApp) ? { role: "admin" } : {}, user_metadata: {}, email_confirmed_at: "2026-01-01T00:00:00Z" };
   const fixtureSession = {
     access_token: "smoke-access-token", refresh_token: "smoke-refresh-token", token_type: "bearer",
     expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, user: fixtureUser,
@@ -173,6 +177,14 @@ for (const {
   window.fetch = async url => new Response(JSON.stringify(
     String(url).includes("/product-availability") ? { products: PRODUCTS.map(product => ({ id: product.id, available: product.id === "bpc157-5" ? 0 : 50, estimatedShipDate: product.id === "bpc157-5" ? "2026-10-02" : null })) } : String(url).includes('/dealers') ? { dealer: null, orders: [], summary: {} } : String(url).includes("/token") ? fixtureSession : String(url).includes("/orders") ? [] : {}
   ), { status: 200, headers: { "Content-Type": "application/json" } });
+  if (exerciseFinance) {
+    const baseFetch = window.fetch;
+    const year = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: "America/Phoenix" }).format(new Date());
+    window.fetch = async (url, options) => String(url).includes("/admin-finance")
+      ? new Response(JSON.stringify({ months: [{ month: year + "-01", revenue: 345, cost: 90, postage: 9, expenses: 10, orders: 3 }], lots: [] }),
+        { headers: { "Content-Type": "application/json" } })
+      : baseFetch(url, options);
+  }
   if (exerciseProfile) {
     let profile = { id: fixtureUser.id, full_name: "Profile Test", address: "123 Demo St", city: "Old City", state: "AZ", zip: "85001", phone: "5555555555" };
     const originalFetch = window.fetch;
