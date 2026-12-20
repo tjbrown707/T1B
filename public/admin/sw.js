@@ -2,13 +2,14 @@
 // Every staff navigation goes to the network; an offline launch gets only a
 // generic reconnect screen. Bump the version when that screen changes.
 const CACHE_PREFIX = 'tier-one-orders-offline-';
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 const OFFLINE_URL = '/admin/offline.html';
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const response = await fetch(OFFLINE_URL, { cache: 'reload' });
-    if (!response.ok || !response.headers.get('Content-Type')?.includes('text/html')) {
+    if (!response.ok || !response.headers.get('Content-Type')?.includes('text/html')
+        || await launchFailed(response)) {
       throw new Error('Offline document could not be loaded.');
     }
     const cache = await caches.open(CACHE_NAME);
@@ -55,18 +56,65 @@ self.addEventListener('notificationclick', event => {
   })());
 });
 
+// A hosting failure can arrive as a successful response containing only
+// a request ID. Don't buffer a successful JS or CSS download.
+async function launchFailed(response, asset = false) {
+  if ([500, 502, 503, 504].includes(response.status)) return true;
+  if (response.status !== 200) return false;
+  if (asset && !response.headers.get('Content-Type')?.startsWith('text/plain')) return false;
+  const text = await response.clone().text();
+  return /^\s*Error\s*-\s*Request ID:\s*[A-Z0-9]{26}\s*$/i.test(text);
+}
+
+async function recoveryPage(failure) {
+  // Keep server failure status codes and diagnostic headers without
+  // retaining any server error body, staff HTML or order information.
+  let page;
+  try {
+    const cache = await caches.open(CACHE_NAME);
+    page = await cache.match(OFFLINE_URL);
+  } catch { /* Storage is sometimes unavailable on a phone. */ }
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+    'X-Robots-Tag': 'noindex, nofollow',
+  });
+  for (const name of ['Retry-After', 'X-Nf-Request-Id']) {
+    const value = failure?.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return new Response(page?.body ?? '<meta name="viewport" content="width=device-width,initial-scale=1"><p>Tier One Orders could not load.</p><a href="/admin/orders">Try again</a>', {
+    status: failure ? (failure.ok ? 503 : failure.status) : 200, headers,
+  });
+}
+
+async function loadForLaunch(request, asset = false) {
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = asset && attempt === 0
+        ? await fetch(request)
+        : await fetch(request, { cache: 'no-store' });
+      if (!await launchFailed(response, asset)) return response;
+      failure = response;
+      if (response.headers.has('Retry-After')) break;
+    } catch {
+      if (request.signal?.aborted || self.navigator?.onLine === false) break;
+    }
+    if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  if (asset) return failure ?? Response.error();
+  return recoveryPage(failure);
+}
+
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (event.request.method !== 'GET' || event.request.mode !== 'navigate'
-      || url.origin !== self.location.origin || !url.pathname.startsWith('/admin/')) return;
-  event.respondWith((async () => {
-    try {
-      return await fetch(event.request, { cache: 'no-store' });
-    } catch {
-      const cache = await caches.open(CACHE_NAME);
-      return await cache.match(OFFLINE_URL) || new Response('Tier One Orders is offline. Reconnect and reload.', {
-        status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-      });
-    }
-  })());
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (event.request.mode === 'navigate' && /^\/admin\/(?:orders|inventory|finance|dealers)\/?$/.test(url.pathname)) {
+    event.respondWith(loadForLaunch(event.request));
+  } else if (['style', 'script'].includes(event.request.destination)
+      && /^\/assets\/(?:index|vendor|rolldown-runtime)-[\w-]+\.(?:css|js)$/.test(url.pathname)) {
+    event.respondWith(loadForLaunch(event.request, true));
+  }
 });

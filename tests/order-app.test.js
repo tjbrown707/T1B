@@ -150,11 +150,11 @@ function workerHarness() {
     skipWaiting: () => { skips++; },
   };
   vm.runInNewContext(readFileSync('public/admin/sw.js', 'utf8'), {
-    self, URL, Response,
+    self, URL, Response, Headers, setTimeout: fn => fn(),
     fetch: async (...args) => { calls.push(args); return network(...args); },
     caches: {
       open: async () => ({ put: async (key, value) => stored.set(key, value), match: async key => stored.get(key) }),
-      keys: async () => ['tier-one-orders-offline-v0', 'tier-one-orders-offline-v1', 'another-app-cache'],
+      keys: async () => ['tier-one-orders-offline-v0', 'tier-one-orders-offline-v1', 'tier-one-orders-offline-v2', 'another-app-cache'],
       delete: async name => deleted.push(name),
     },
   });
@@ -163,9 +163,9 @@ function workerHarness() {
     listeners[type]({ waitUntil: value => { promise = value; } });
     await promise;
   }
-  function request(path, { method = 'GET', mode = 'navigate' } = {}) {
+  function request(path, { method = 'GET', mode = 'navigate', destination = 'document' } = {}) {
     let response;
-    listeners.fetch({ request: { url: new URL(path, self.location.origin).href, method, mode }, respondWith: value => { response = value; } });
+    listeners.fetch({ request: { url: new URL(path, self.location.origin).href, method, mode, destination }, respondWith: value => { response = value; } });
     return response;
   }
   return { self, lifecycle, request, listeners, stored, deleted, calls, setNetwork: value => { network = value; }, getSkips: () => skips, getClaims: () => claims };
@@ -207,7 +207,7 @@ test('worker caches only a generic offline page and cleans up only its own older
   assert.deepEqual([...worker.stored.keys()], ['/admin/offline.html']);
   assert.equal(worker.getSkips(), 0);
   await worker.lifecycle('activate');
-  assert.deepEqual(worker.deleted, ['tier-one-orders-offline-v0']);
+  assert.deepEqual(worker.deleted, ['tier-one-orders-offline-v0', 'tier-one-orders-offline-v1']);
   assert.equal(worker.getClaims(), 1);
   worker.listeners.message({ data: { type: 'ACTIVATE_UPDATE' } });
   assert.equal(worker.getSkips(), 1);
@@ -219,6 +219,7 @@ test('worker never handles APIs, mutations, storefront pages, login, or third pa
     ['/.netlify/functions/admin-orders', { mode: 'cors' }],
     ['/.netlify/functions/admin-orders', { method: 'PATCH', mode: 'cors' }],
     ['/admin/orders', { method: 'POST' }],
+    ['/admin/other', {}],
     ['/admin/icons/helix-192.png', { mode: 'no-cors' }],
     ['/login?redirect=/admin/orders', {}],
     ['/products', {}],
@@ -248,4 +249,69 @@ test('failed offline document downloads prevent installation instead of caching 
   worker.setNetwork(async () => new Response('not found', { status: 404 }));
   await assert.rejects(worker.lifecycle('install'), /Offline document/);
   assert.equal(worker.stored.size, 0);
+});
+
+test('staff launches recover once from a server failure, a bare request ID or a dropped connection', async () => {
+  for (const fail of [
+    () => new Response('gateway failure', { status: 502 }),
+    () => new Response('Error - Request ID: 01AAAAAAAAAAAAAAAAAAAAAAAA\n'),
+    () => { throw new TypeError('temporary disconnect'); },
+  ]) {
+    const worker = workerHarness();
+    let attempts = 0;
+    worker.setNetwork(async () => ++attempts === 1 ? fail() : new Response('<html>Live</html>'));
+    const response = await worker.request('/admin/orders');
+    assert.equal(await response.text(), '<html>Live</html>');
+    assert.equal(attempts, 2);
+    assert.equal(worker.stored.size, 0);
+  }
+});
+
+test('persistent launch errors show recovery without hiding the HTTP failure or retrying indefinitely', async () => {
+  const worker = workerHarness();
+  await worker.lifecycle('install');
+  let attempts = 0;
+  worker.setNetwork(async () => {
+    attempts++;
+    return new Response('upstream error', { status: 500, headers: { 'X-Nf-Request-Id': 'sample' } });
+  });
+  const response = await worker.request('/admin/finance');
+  assert.equal(attempts, 2);
+  assert.equal(response.status, 500);
+  assert.equal(response.headers.get('X-Nf-Request-Id'), 'sample');
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.equal(await response.text(), '<html>Reconnect</html>');
+  assert.deepEqual([...worker.stored.keys()], ['/admin/offline.html']);
+});
+
+test('auth, rate limits, missing pages and retry-after directives do not trigger retries', async () => {
+  for (const status of [401, 403, 404, 429, 503]) {
+    const worker = workerHarness();
+    worker.setNetwork(async () => new Response('server response', { status, headers: { 'Retry-After': '10' } }));
+    const response = await worker.request('/admin/orders');
+    assert.equal(worker.calls.length, 1);
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('Retry-After'), '10');
+    if (status === 503) assert.match(await response.text(), /Try again/);
+    else assert.equal(await response.text(), 'server response');
+  }
+});
+
+test('only same-origin startup bundles retry, without putting assets into the offline cache', async () => {
+  for (const [path, destination] of [['/assets/vendor-test.css', 'style'], ['/assets/index-test.js', 'script'], ['/assets/rolldown-runtime-test.js','script']]) {
+    const worker = workerHarness();
+    const options = { mode: 'cors', destination };
+    assert.equal(worker.request('https://other.example' + path, options), undefined);
+    assert.equal(worker.request('/.netlify/functions/admin-orders', options), undefined);
+    assert.equal(worker.request('/assets/other-test.js', options), undefined);
+    let calls = 0;
+    worker.setNetwork(async () => ++calls === 1 ? new Response('error', { status: 500 }) : new Response('asset'));
+    assert.equal(await (await worker.request(path, options)).text(), 'asset');
+    assert.equal(calls, 2);
+    assert.equal(worker.calls[0][1], undefined);
+    assert.equal(worker.calls[1][1].cache, 'no-store');
+    worker.setNetwork(async () => new Response('server error', { status: 502 }));
+    assert.equal((await worker.request(path, options)).status, 502);
+    assert.equal(worker.stored.size, 0);
+  }
 });
