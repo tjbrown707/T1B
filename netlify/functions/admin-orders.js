@@ -18,7 +18,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 const MAX_BODY_BYTES = 24 * 1024;
 const METHODS = "GET, PATCH, OPTIONS";
 const ORDER_FIELDS = [
-  "id", "order_number", "status", "items", "items_text", "subtotal",
+  "id", "user_id", "profile_synced_at", "order_number", "status", "items", "items_text", "subtotal",
   "discount_code", "discount_amount", "shipping", "total", "payment_method",
   "customer_name", "customer_email", "customer_phone", "ship_address",
   "ship_city", "ship_state", "ship_zip", "created_at", "updated_at",
@@ -88,14 +88,16 @@ async function listOrders(supabase, params) {
   let paymentEmails;
   let packingSlipPrintRecords;
   let lotChoices;
+  let profiles;
   try {
-    [allocations, shipments, notifications, paymentEmails, packingSlipPrintRecords, lotChoices] = await Promise.all([
+    [allocations, shipments, notifications, paymentEmails, packingSlipPrintRecords, lotChoices, profiles] = await Promise.all([
       loadOrderAllocations(supabase, orders.map(order => order.id)),
       loadOrderShipments(supabase, orders.map(order => order.id)),
       loadOrderNotifications(supabase, orders.map(order => order.id)),
       loadStaffPaymentEmails(supabase, orders.map(order => order.id)),
       loadPackingSlipPrintRecords(supabase, orders.map(order => order.id)),
       loadLotChoices(supabase, orders.map(order => order.id)),
+      loadCurrentProfiles(supabase, orders),
     ]);
   } catch (hydrationError) {
     console.error("admin-orders: related records failed:", hydrationError);
@@ -104,6 +106,7 @@ async function listOrders(supabase, params) {
   const hydrated = orders.map(order => ({
     ...order,
     ...lotChoices.get(order.id),
+    currentProfile: profiles.get(order.user_id) ?? null,
     allocations: allocations.get(order.id) || [],
     shipment: shipments.get(order.id) || null,
     trackingEmail: notifications.get(`${order.id}:${order.fulfillment_method}`) || null,
@@ -117,6 +120,16 @@ async function listOrders(supabase, params) {
     nextCursor,
     total: cursor ? null : (count ?? hydrated.length),
   }, METHODS);
+}
+
+// Keep historical destinations visible beside the customer's current details.
+async function loadCurrentProfiles(supabase, orders) {
+  const ids = [...new Set(orders.map(order => order.user_id).filter(Boolean))];
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from("profiles")
+    .select("id,full_name,phone,address,city,state,zip,updated_at").in("id", ids);
+  if (error) throw error;
+  return new Map((data || []).map(profile => [profile.id, profile]));
 }
 
 async function loadOrderAllocations(supabase, orderIds) {
@@ -274,14 +287,16 @@ export async function updateOrderWorkflow(supabase, user, request) {
   let packingSlipPrintRecords;
   let lotChoices;
   let freshOrder;
+  let profiles;
   try {
-    [allocations, shipments, notifications, paymentEmails, packingSlipPrintRecords, lotChoices, freshOrder] = await Promise.all([
+    [allocations, shipments, notifications, paymentEmails, packingSlipPrintRecords, lotChoices, profiles, freshOrder] = await Promise.all([
       loadOrderAllocations(supabase, [orderId]),
       loadOrderShipments(supabase, [orderId]),
       loadOrderNotifications(supabase, [orderId]),
       loadStaffPaymentEmails(supabase, [orderId]),
       loadPackingSlipPrintRecords(supabase, [orderId]),
       loadLotChoices(supabase, [orderId]),
+      loadCurrentProfiles(supabase, [updated]),
       packingSlip ? supabase.from("orders").select(ORDER_FIELDS).eq("id", orderId).maybeSingle() : Promise.resolve({ data: updated }),
     ]);
     if (freshOrder.error) throw freshOrder.error;
@@ -307,6 +322,7 @@ export async function updateOrderWorkflow(supabase, user, request) {
     ...updated,
     ...(freshOrder.data?.id ? freshOrder.data : {}),
     ...lotChoices.get(orderId),
+    currentProfile: profiles.get(updated.user_id) ?? null,
     allocations: allocations.get(orderId) || [],
     shipment: shipments.get(orderId) || null,
     trackingEmail: notifications.get(`${orderId}:${updated.fulfillment_method}`) || null,

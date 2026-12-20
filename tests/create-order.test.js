@@ -197,6 +197,10 @@ test("replayed order numbers must match every immutable order field", () => {
     total: "110.00",
   };
   assert.equal(ordersMatch(saved, expected), true);
+  const corrected = { ...saved, ship_city: "New City", checkout_contact: { ...expected } };
+  assert.equal(ordersMatch(corrected, expected), true);
+  assert.equal(ordersMatch(corrected, { ...expected, ship_city: "New City" }), false);
+  assert.equal(ordersMatch(corrected, { ...expected, customer_email: "other@example.com" }), false);
   assert.equal(ordersMatch({ ...saved, user_id: "11111111-1111-4111-8111-111111111111" }, expected), false);
   assert.equal(ordersMatch({ ...saved, customer_email: "other@example.com" }, expected), false);
   assert.equal(ordersMatch({ ...saved, total: "0.00" }, expected), false);

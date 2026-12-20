@@ -5266,6 +5266,13 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
   const needsLots = order.lot_selection_required && ["AWAITING_PAYMENT", "PAID"].includes(order.payment_status);
   const backorder = order.backorder_pending && order.payment_status !== "CANCELLED";
   const name = order.customer_name || "Guest customer";
+  const current = order.currentProfile;
+  const destination = [order.ship_address, order.ship_city, order.ship_state, order.ship_zip].filter(Boolean).join(", ");
+  const savedAddress = current && [current.address, current.city, current.state, current.zip].filter(Boolean).join(", ");
+  const differentAddress = savedAddress && savedAddress.toLowerCase() !== destination.toLowerCase();
+  const differentName = current?.full_name && current.full_name !== order.customer_name;
+  const differentPhone = current?.phone && current.phone !== order.customer_phone;
+  const openForShipping = !isLocalHandoff(order) && ["ON_HOLD", "READY_TO_PICK", "PICKED", "PACKED"].includes(order.fulfillment_status);
   const view = next => {
     setSection(next);
     setExpanded(true);
@@ -5333,7 +5340,8 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
           </button>
         )}
       </div>
-      {(hold || backorder || needsLots) && <div className="oq-flags">
+      {(hold || backorder || needsLots || (openForShipping && order.profile_synced_at)) && <div className="oq-flags">
+        {openForShipping && order.profile_synced_at && <span>Customer details updated</span>}
         {hold && <span>{hold}</span>}
         {backorder && <span>On backorder · Est. {formatShipDate(order.estimated_ship_date)}</span>}
         {needsLots && <span>Lot assignment needed</span>}
@@ -5382,7 +5390,15 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
           <AdminDetailLine label="Name" value={name} />
           <AdminDetailLine label="Email" value={order.customer_email} />
           <AdminDetailLine label="Phone" value={order.customer_phone} />
-          <AdminDetailLine label="Address" value={[order.ship_address, order.ship_city, order.ship_state, order.ship_zip].filter(Boolean).join(", ")} />
+          <AdminDetailLine label="Order address" value={destination} />
+          {order.profile_synced_at && <AdminDetailLine label="Updated from account" value={formatAdminOrderDate(order.profile_synced_at)} />}
+          {(differentAddress || differentName || differentPhone) && <div style={{ marginBlock: 12, paddingLeft: 12, borderLeft: "2px solid var(--border)" }}>
+            <strong>Current account details</strong>
+            {differentName && <AdminDetailLine label="Account name" value={current.full_name} />}
+            {differentPhone && <AdminDetailLine label="Account phone" value={current.phone} />}
+            {differentAddress && <AdminDetailLine label="Saved address" value={savedAddress} />}
+            {differentAddress && !isLocalHandoff(order) && <small>The shipping destination for this order is shown above.</small>}
+          </div>}
           <AdminDetailLine label="Fulfillment" value={isLocalHandoff(order) ? "Local handoff" : "Ship to customer"} />
           <OrderFulfillmentMethodEditor order={order} busy={busy} onSave={performOrderAction} />
           <AdminDetailLine label="Inventory accounting" value={isPrecountedOrder(order) ? "Already accounted — no deduction" : "Tracked automatically"} />
@@ -5431,6 +5447,7 @@ function OrderQueueRow({ order, session, actionKey, printNodeReadiness, performO
       <div className="oq-panel oq-fulfillment" hidden={section !== "Fulfillment"}>
         {order.payment_status === "PAID" && !isLocalHandoff(order) && (
           <OrderShippingControls
+            key={order.profile_synced_at || "original"}
             order={order}
             session={session}
             onShipment={updateOrderShipment}
@@ -6179,7 +6196,7 @@ function OrderShippingControls({ order, session, onShipment, setNotice }) {
     const res = await fetch("/.netlify/functions/admin-shipping", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ action, orderId: order.id, ...extra }),
+      body: JSON.stringify({ action, orderId: order.id, profileSyncedAt: order.profile_synced_at ?? null, ...extra }),
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || `Shipping service returned HTTP ${res.status}`);
@@ -6258,6 +6275,10 @@ function OrderShippingControls({ order, session, onShipment, setNotice }) {
   return (
     <div className="oq-shipping">
       <AdminDetailHeading>Shipping label</AdminDetailHeading>
+      <AdminDetailLine label="Ship to" value={[order.customer_name, order.ship_address, order.ship_city, order.ship_state, order.ship_zip].filter(Boolean).join(", ")} />
+      {order.profile_synced_at && !labelUrl && <p style={{ color: "#fbbf24" }}>
+        Customer details updated {formatAdminOrderDate(order.profile_synced_at)}. Check the address and replace any outdated packing slip.
+      </p>}
       {progress && <div style={{ marginBottom: 12, color: "var(--text-secondary)" }}>
         <strong style={{ color: progress.problem ? "#fbbf24" : "var(--text-primary)" }}>
           {shipment.carrier && shipment.carrier + " · "}{progress.label}
@@ -6722,6 +6743,7 @@ function AccountPage() {
   const [orders, setOrders] = useState(null); // null = loading
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [passwordMessage, setPasswordMessage] = useState({ type: "", text: "" });
@@ -6763,19 +6785,32 @@ function AccountPage() {
 
   useEffect(() => {
     if (!user) return;
+    let active = true;
     supabase.from("orders").select("*").eq("user_id", user.id).order("created_at", { ascending: false })
-      .then(({ data, error }) => { if (error) console.error("Load orders error:", error); setOrders(data || []); });
-  }, [user]);
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) console.error("Load orders error:", error);
+        setOrders(data || []);
+      });
+    return () => { active = false; };
+  }, [user, profile]);
 
   async function saveProfile(e) {
     e.preventDefault();
-    setSaving(true); setSaved(false);
-    const { error } = await supabase.from("profiles").update(form).eq("id", user.id);
-    setSaving(false);
-    if (error) { console.error("Save profile error:", error); return; }
-    setSaved(true);
-    refreshProfile();
-    setTimeout(() => setSaved(false), 2500);
+    setSaving(true); setSaved(false); setSaveError("");
+    try {
+      const fields = Object.fromEntries(Object.entries(form).map(([key, value]) => [key, value.trim()]));
+      const { error } = await supabase.from("profiles").update(fields).eq("id", user.id).select("id").single();
+      if (error) throw error;
+      await refreshProfile();
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error?.message === "incomplete_order_contact"
+        ? "Please keep your name, phone and full delivery address filled in for your open orders."
+        : "We couldn’t confirm your changes. Check your connection and try again before shipping.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleSignOut() {
@@ -6832,11 +6867,11 @@ function AccountPage() {
       {/* Profile / default shipping details */}
       <div style={{ border: "1px solid var(--border)", background: "rgba(17,17,17,0.4)", padding: "28px", marginBottom: 32 }}>
         <div style={{ fontFamily: "'Orbitron', sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: "0.12em", color: "var(--text-primary)", textTransform: "uppercase", marginBottom: 6 }}>Profile & Shipping</div>
-        <p style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 14, color: "var(--text-dim)", margin: "0 0 20px" }}>Saved here and pre-filled at checkout.</p>
-        <form onSubmit={saveProfile} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+        <p style={{ fontFamily: "'Rajdhani', sans-serif", fontSize: 14, color: "var(--text-dim)", margin: "0 0 20px" }}>Changes apply at checkout and to matching open orders until label purchase begins. Separate delivery addresses and existing labels stay unchanged. Check your order below after saving.</p>
+        <form onSubmit={saveProfile} onChange={() => { setSaved(false); setSaveError(""); }} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div>
             <label style={AUTH_LABEL_STYLE}>Full Name</label>
-            <input type="text" value={form.full_name} onChange={e => setForm(p => ({ ...p, full_name: e.target.value }))} style={AUTH_INPUT_STYLE} />
+            <input type="text" disabled={saving} maxLength={120} value={form.full_name} onChange={e => setForm(p => ({ ...p, full_name: e.target.value }))} style={AUTH_INPUT_STYLE} />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 16 }}>
             <div>
@@ -6845,25 +6880,25 @@ function AccountPage() {
             </div>
             <div>
               <label style={AUTH_LABEL_STYLE}>Phone</label>
-              <input type="tel" value={form.phone} onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} style={AUTH_INPUT_STYLE} />
+              <input type="tel" disabled={saving} maxLength={40} value={form.phone} onChange={e => setForm(p => ({ ...p, phone: e.target.value }))} style={AUTH_INPUT_STYLE} />
             </div>
           </div>
           <div>
             <label style={AUTH_LABEL_STYLE}>Street Address</label>
-            <input type="text" value={form.address} onChange={e => setForm(p => ({ ...p, address: e.target.value }))} style={AUTH_INPUT_STYLE} />
+            <input type="text" disabled={saving} maxLength={200} value={form.address} onChange={e => setForm(p => ({ ...p, address: e.target.value }))} style={AUTH_INPUT_STYLE} />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr 1fr", gap: 16 }}>
             <div>
               <label style={AUTH_LABEL_STYLE}>City</label>
-              <input type="text" value={form.city} onChange={e => setForm(p => ({ ...p, city: e.target.value }))} style={AUTH_INPUT_STYLE} />
+              <input type="text" disabled={saving} maxLength={100} value={form.city} onChange={e => setForm(p => ({ ...p, city: e.target.value }))} style={AUTH_INPUT_STYLE} />
             </div>
             <div>
               <label style={AUTH_LABEL_STYLE}>State</label>
-              <input type="text" value={form.state} onChange={e => setForm(p => ({ ...p, state: e.target.value }))} style={AUTH_INPUT_STYLE} />
+              <input type="text" disabled={saving} maxLength={100} value={form.state} onChange={e => setForm(p => ({ ...p, state: e.target.value }))} style={AUTH_INPUT_STYLE} />
             </div>
             <div>
               <label style={AUTH_LABEL_STYLE}>Zip</label>
-              <input type="text" value={form.zip} onChange={e => setForm(p => ({ ...p, zip: e.target.value }))} style={AUTH_INPUT_STYLE} />
+              <input type="text" disabled={saving} maxLength={20} value={form.zip} onChange={e => setForm(p => ({ ...p, zip: e.target.value }))} style={AUTH_INPUT_STYLE} />
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
@@ -6880,7 +6915,8 @@ function AccountPage() {
               cursor: saving ? "not-allowed" : "pointer",
               transition: "all 0.2s",
             }}>{saving ? "Saving…" : "Save Changes"}</button>
-            {saved && <span style={{ color: "#22c55e", fontFamily: "'Rajdhani', sans-serif", fontSize: 15, fontWeight: 600 }}>✓ Saved</span>}
+            {saved && <span role="status" style={{ color: "#22c55e", fontSize: 15, fontWeight: 600 }}>✓ Profile saved</span>}
+            {saveError && <span role="alert" style={{ color: "#ff8484" }}>{saveError}</span>}
           </div>
         </form>
       </div>
@@ -6955,7 +6991,7 @@ function AccountPage() {
                 ))}
               </div>
               <div style={{ marginTop: 12, fontFamily: "'Rajdhani', sans-serif", fontSize: 13, color: "var(--text-dim)" }}>
-                Payment method: {o.payment_method} · Ship to {o.ship_city}, {o.ship_state}
+                Payment method: {o.payment_method} · {isLocalHandoff(o) ? "Local handoff" : "Ship to " + [o.ship_address, o.ship_city, o.ship_state, o.ship_zip].filter(Boolean).join(", ")}
               </div>
             </div>
             );
