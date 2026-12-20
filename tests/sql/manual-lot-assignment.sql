@@ -10,6 +10,7 @@ begin
   select id into old_lot from public.inventory_lots where product_id='glp3rt-10';
   perform public.update_inventory_lot_metadata(old_lot,(select updated_at from public.inventory_lots where id=old_lot),'TEST-OLD',null,null,'Old shelf',10,actor);
   new_lot := (public.receive_inventory_lot('glp3rt-10','TEST-NEW',null,10,'2028-01-01','New shelf',actor)).id;
+  update public.inventory_lots set received_at=current_date-30 where id=old_lot;
   o := public.create_order_transaction(jsonb_build_object('order_number','T1B-261004-900001',
     'items','[{"id":"glp3rt-10","qty":4}]'::jsonb,'items_text','GLP-3RT x4','subtotal',100,'total',100,'shipping',0,'discount_amount',0,
     'payment_method','zelle','customer_name','Local Test','customer_email','local@example.com',
@@ -21,6 +22,7 @@ begin
   o := public.reopen_cancelled_order(o.id,'CANCELLED',actor);
   o := public.confirm_order_payment(o.id,'AWAITING_PAYMENT','SHIP','Zelle',100,actor);
   choices := public.order_lot_choices(o.id);
+  assert choices->0->'lots'->0->>'id'=old_lot::text, 'shipment suggestions depend on oldest receipt first';
   assert choices->0->>'quantity'='4';
   assert (select (l->>'capacity')::integer=10 from jsonb_array_elements(choices->0->'lots') l where l->>'id'=new_lot::text),'own committed stock omitted';
   select jsonb_agg(to_jsonb(l) order by id) into stock from public.inventory_lots l;

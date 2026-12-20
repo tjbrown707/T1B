@@ -31,6 +31,11 @@ the address bar. On a Mac in Safari, use **File → Add to Dock**.
 
 ## Daily use
 
+- For multi-lot orders, open **Details** after payment and any required stock
+  allocation. The app fills quantities from the oldest receipts first, splitting
+  across lots if needed. Edit the quantities or tap **Use oldest first** to
+  restore the suggestion. Tap **Save Lot Assignment** to confirm and queue
+  the packing slip. Preparing the slip locks the selected lots.
 - In **Orders**, search by order number, name, email or phone. Tap **Status**
   to filter the list on your phone. **Clear filters** returns to all orders.
 - Tap the customer name or arrow to open an order. **Details** holds items,

@@ -13,10 +13,37 @@ const products = [{ productId: "glp3rt-10", quantity: 3, lots: [
   { id: newer, lotNumber: "NEW", assigned: 3, capacity: 20 },
 ] }];
 const order = { payment_status: "PAID", fulfillment_status: "READY_TO_PICK", fulfillment_method: "SHIP", inventory_accounting_mode: "TRACKED", lot_selection_required: true, lot_choices: products, allocations: [{ state: "COMMITTED", lot: { lot_number: "NEW" } }] };
-test("multi-lot selection starts blank, with no implicit confirmation of checkout's choice", () => {
-  assert.deepEqual(initialLotQuantities(products), { [old]: "0", [newer]: "0" });
+test("oldest receipts fill first even if checkout allocated a newer lot, preserving confirmed choices", () => {
+  assert.deepEqual(initialLotQuantities(products), { [old]: "3", [newer]: "0" });
   assert.deepEqual(initialLotQuantities(products, true), { [old]: "0", [newer]: "3" });
   assert.deepEqual(initialLotQuantities([{ ...products[0], lots: [products[0].lots[1]] }]), { [newer]: "3" });
+});
+test("oldest-first suggestions split by available capacity independently for each product", () => {
+  const mixed = [
+    { ...products[0], quantity: 12 },
+    { productId: "second", quantity: 2, lots: [
+      { id: "empty", lotNumber: "Z", capacity: 0 },
+      { id: "first", lotNumber: "Y", capacity: 1 },
+      { id: "second", lotNumber: "A", capacity: 9 },
+    ] },
+  ];
+  const suggested = initialLotQuantities(mixed);
+  assert.deepEqual(suggested, { [old]: "10", [newer]: "2", empty: "0", first: "1", second: "1" });
+  assert.equal(validateLotQuantities(mixed, suggested).assignments.length, 4);
+});
+test("skip unusable lots and respect the last valid day in Arizona without overfilling shortages", () => {
+  const choices = [{ productId: "test", quantity: 5, lots: [
+    { id: "pending", lotNumber: "P", capacity: 9, isProvisional: true },
+    { id: "missing", lotNumber: " ", capacity: 9 },
+    { id: "expired", lotNumber: "E", capacity: 9, expiresOn: "2026-11-30" },
+    { id: "lastDay", lotNumber: "L", capacity: 2, expiresOn: "2026-12-01" },
+    { id: "undated", lotNumber: "U", capacity: 1 },
+  ] }];
+  const suggested = initialLotQuantities(choices, false, new Date("2026-12-02T06:59:59Z"));
+  assert.deepEqual(suggested, { pending: "0", missing: "0", expired: "0", lastDay: "2", undated: "1" });
+  const short = initialLotQuantities(choices, false, new Date("2026-12-02T07:00:00Z"));
+  assert.equal(short.lastDay, "0");
+  assert.match(validateLotQuantities(choices, short).error, /Assign exactly 5/);
 });
 test("lot picker accepts one lot or splits but requires exactly the ordered quantity", () => {
   assert.deepEqual(validateLotQuantities(products, { [old]: "3", [newer]: "0" }).assignments, [{ lotId: old, quantity: 3 }]);

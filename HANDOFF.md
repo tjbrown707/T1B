@@ -7,6 +7,14 @@ records state that is not obvious from the code or the git log.
 
 ## Staff order-management PWA — December 2026
 
+The **Details** section now suggests shipment quantities in receipt order
+after payment and stock allocation. The database already returns lots by
+`received_at`, then `created_at`, then ID. Preserve that ordering in
+`order_lot_choices`. Suggestions skip expired, provisional and unnumbered
+lots. Staff can edit the split or reset it with **Use oldest first**.
+**Save Lot Assignment** still confirms a multi-lot shipment before printing.
+Existing confirmations, checkout reservations and document locks are unchanged.
+
 The existing staff console now has a PWA layer: **Tier One Orders**, starting at
 `/admin/orders`, with home-screen icons, a compact staff header, installation
 help/prompt, and a generic offline launch screen. Orders, inventory, dealers,
