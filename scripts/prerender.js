@@ -335,7 +335,22 @@ function write(route, body, filePath) {
     <meta name="theme-color" content="#090a0c" data-order-app />
     <meta name="apple-mobile-web-app-capable" content="yes" data-order-app />
     <meta name="apple-mobile-web-app-title" content="T1 Orders" data-order-app />
+    <style>
+      #staff-retry { display: none; }
+      #root:empty + #staff-retry {
+        display: block; visibility: hidden; animation: show-retry 0s 8s forwards;
+        position: fixed; inset: 0; padding: 25vh 24px; background: #090a0c;
+        color: #f4f6f8; font: 17px/1.5 system-ui, sans-serif; text-align: center;
+      }
+      #staff-retry a { display: inline-block; padding: 12px 20px; background: #d93642; color: white; }
+      @keyframes show-retry { to { visibility: visible; } }
+    </style>
   </head>`);
+    // If the bundle never runs, provide a way back without caching staff data.
+    html = html.replace('</body>', `<div id="staff-retry">
+      <p>Tier One Orders is taking longer than usual to open.</p>
+      <a href="/admin/orders">Try again</a>
+    </div></body>`);
   }
   html = html.replace('<div id="root"></div>', `<div id="root">${body}</div>`);
   const target = join(DIST, filePath);

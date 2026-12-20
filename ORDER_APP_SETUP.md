@@ -96,6 +96,13 @@ The manifest starts at `/admin/orders`; its `/` display scope keeps the existing
 advertised only on staff routes and their login/signup redirects. The service
 worker's narrower `/admin/` scope handles staff navigations and push events and caches only
 `/admin/offline.html`. API requests and mutations go straight to the network.
+If an Orders, Inventory, Dealers or Finance page fails to open because of a
+temporary connection or server failure, the installed app retries the page once.
+A persistent failure shows **Try again** to reopen Orders. This never repeats
+a payment, label purchase, print job or other action. The worker also retries
+failed downloads of the initial JS and CSS once. If the application never
+renders, an independent retry link appears after eight seconds. A server's Retry-After
+directive suppresses the automatic retry.
 
 The worker and staff responses use `Cache-Control: no-store`. The offline file
 is deliberately stored through the Cache API, rather than an HTTP cache. Bump
