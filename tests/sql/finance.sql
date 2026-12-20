@@ -10,6 +10,13 @@ declare
   actor uuid := '11111111-1111-4111-8111-111111111111';
 begin
   assert not has_function_privilege('authenticated','public.finance_snapshot()','execute');
+  assert not has_function_privilege('authenticated','public.finance_investment_ledger()','execute');
+  assert not has_table_privilege('anon','public.finance_investments','select');
+  insert into public.finance_investments(id,revision,title,category,amount,freight)
+    values(actor,1,'First test','Inventory',120,10),(actor,2,'Corrected','Inventory',100,8);
+  assert jsonb_array_length(public.finance_investment_ledger())=1;
+  assert (public.finance_investment_ledger()->0->>'amount')::numeric=100;
+  assert public.finance_snapshot()->'months'='[]'::jsonb;
   assert not has_function_privilege('anon','public.finance_snapshot()','execute');
   assert not has_table_privilege('authenticated','public.finance_lot_costs','select');
   assert not has_table_privilege('anon','public.finance_expenses','insert');
