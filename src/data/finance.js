@@ -37,3 +37,23 @@ export function investmentTotals(entries, period = "") {
   }
   return totals;
 }
+
+export const expenseCategories = [
+  "Packaging", "Testing", "Website", "Marketing", "Payment fees", "Supplies", "Utilities", "Other overhead",
+];
+
+export function periodExpenses(data, period) {
+  const items = new Map(data.expenseItems.map(item => [item.id, item]));
+  const breakdown = new Map();
+  const charges = [];
+  for (const c of data.charges) {
+    if (!c.due.startsWith(period)) continue;
+    const item = items.get(c.id);
+    const cents = Math.round(c.amount * 100);
+    if (cents) breakdown.set(item.category, (breakdown.get(item.category) || 0) + cents);
+    charges.push({ ...c, item, cents });
+  }
+  const previous = data.months.filter(m => m.month.startsWith(period) && m.previous_expenses > 0);
+  if (previous.length) breakdown.set("Previous monthly totals", previous.reduce((sum,m) => sum + Math.round(m.previous_expenses * 100), 0));
+  return { charges, previous, breakdown: [...breakdown].sort((a,b) => b[1] - a[1]) };
+}
